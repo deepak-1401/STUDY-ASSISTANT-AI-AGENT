@@ -23,26 +23,38 @@ Provide a short, runnable code snippet or a 3-step hands-on mini exercise to try
 
 Keep the explanation clear, practical, and easy to follow."""
 
+def _get_learn_chain(model_name: str = "qwen3.5:2b"):
+    llm = ChatOllama(
+        model=model_name,
+        temperature=0.3,
+        reasoning=False,
+        num_ctx=2048,
+        num_predict=-1,
+        keep_alive="30m",
+    )
+    prompt = ChatPromptTemplate.from_messages([
+            ("system", SYSTEM_PROMPT),
+            ("human", "teach me the following concept: {concept}"),
+        ])
+    return prompt | llm | StrOutputParser()
+
+    
+
 def teach_concept(concept: str, model_name : str = "qwen3.5:2b") -> str:
     """Generates a structured explanation (What, Why, How, Example, Implementation) for a concept."""
-    llm = ChatOllama(
-        model = model_name,
-        temperature = 0.3,
-    )
+    return _get_learn_chain(model_name).invoke({"concept": concept})
 
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", SYSTEM_PROMPT),
-        ("human", "teach me the following concept: {concept}"),
-    ])
-
-    chain = prompt | llm | StrOutputParser()
-    return chain.invoke({"concept":concept})
+def stream_concept(concept: str, model_name: str = "qwen3.5:2b"):
+    """Yields response chunks in real time as the CPU generates them."""
+    for chunk in _get_learn_chain(model_name).stream({"concept": concept}):
+        yield chunk
 
 if __name__ == "__main__":
     user_concept = input("Enter a specific concept to learn (press Enter for 'RAG'): ").strip()
     if not user_concept:
         user_concept = "RAG (retrival-agumented generation)"
 
-    print(f"\nTeaching on topic '{user_concept}'...\n")
-    result = teach_concept(user_concept)
-    print(result)
+    print(f"\nTeaching  '{user_concept}'...\n")
+    for chunk in stream_concept(user_concept):
+        print(chunk, end="", flush=True)
+    print()
