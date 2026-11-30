@@ -40,6 +40,6 @@ if __name__ == "__main__":
     if not user_topic:
         user_topic = "Artificial Intelligence"
 
-    print("\nGenerating learning plan for '{user_topic}'...\n")
+    print(f"\nGenerating learning plan for '{user_topic}'...\n")
     result = generating_learning_plan(user_topic)
     print(result)

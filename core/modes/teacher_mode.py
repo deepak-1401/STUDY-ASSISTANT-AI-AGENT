@@ -43,6 +43,6 @@ if __name__ == "__main__":
     if not user_concept:
         user_concept = "RAG (retrival-agumented generation)"
 
-    print("\nTeaching...\n")
+    print(f"\nTeaching on topic '{user_concept}'...\n")
     result = teach_concept(user_concept)
     print(result)
