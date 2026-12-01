@@ -1,5 +1,5 @@
 import flet as ft
-
+from UI.Dashboard_UI import build_dashboard_view
 
 def main(page: ft.Page):
     page.title = "Study Assistant AI Agent (UI Prototype)"
@@ -19,6 +19,7 @@ def main(page: ft.Page):
     content_area = ft.Container(expand=True, padding=24)
 
     def switch_view(index: int):
+        rail.selected_index =index
         titles = [
             "Dashboard",
             "Learn Mode",
@@ -27,26 +28,29 @@ def main(page: ft.Page):
             "Study History",
             "Settings",
         ]
-        content_area.content = ft.Column(
-            [
-                ft.Row(
-                    [
-                        ft.Text(titles[index], size=26, weight=ft.FontWeight.BOLD),
-                        ft.Container(
-                            content=ft.Text("UI Mock Mode", size=12, color=ft.Colors.AMBER_200),
-                            bgcolor=ft.Colors.AMBER_900,
-                            padding=ft.Padding.symmetric(horizontal=10, vertical=4),
-                            border_radius=12,
-                        ),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                ),
-                ft.Divider(),
-                ft.Text(f"Ready to build the {titles[index]} layout."),
-            ],
-            expand=True,
-        )
-        page.update()
+        if index == 0:
+            content_area.content = build_dashboard_view(app_state, switch_view)
+        else:
+            content_area.content = ft.Column(
+                [
+                    ft.Row(
+                        [
+                            ft.Text(titles[index], size=26, weight=ft.FontWeight.BOLD),
+                            ft.Container(
+                                content=ft.Text("UI Mock Mode", size=12, color=ft.Colors.AMBER_200),
+                                bgcolor=ft.Colors.AMBER_900,
+                                padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+                                border_radius=12,
+                            ),
+                        ],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    ),
+                    ft.Divider(),
+                    ft.Text(f"Ready to build the {titles[index]} layout."),
+                ],
+                expand=True,
+            )
+            page.update()
 
     rail = ft.NavigationRail(
         selected_index=0,
