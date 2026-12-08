@@ -1,13 +1,18 @@
 from langchain_ollama import ChatOllama
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from core.config import llm_config
 
 SYSTEM_PROMPT = """You are a patient, expert teacher for students.
-Given a specific concept, explain it clearly from first principles.
+Tailor your depth to the student's requested level ({level}):
+- Beginner: Simple analogies, zero assumed jargon, foundational intuition.
+- Intermediate: Technical mechanics, practical trade-offs, clean code examples.
+- Exam Prep: Crisp definitions, key formulas/rules, common pitfalls, and viva-ready points.
+
 Follow this exact structure using Markdown:
 
 ## 1. What It Is
-Define the concept in 2-3 simple, jargon-free sentences.
+Define the concept in 2-3 clear sentences.
 
 ## 2. Why It Matters
 Explain the problem it solves and why students or developers use it (2-3 bullet points).
@@ -23,38 +28,53 @@ Provide a short, runnable code snippet or a 3-step hands-on mini exercise to try
 
 Keep the explanation clear, practical, and easy to follow."""
 
-def _get_learn_chain(model_name: str = "qwen3.5:2b"):
+
+def _get_teacher_chain(
+    model_name: str | None = None,
+    temperature: float | None = None,
+    num_ctx: int | None = None,
+    num_predict: int | None = None,
+):
     llm = ChatOllama(
-        model=model_name,
-        temperature=0.3,
-        reasoning=False,
-        num_ctx=2048,
-        num_predict=-1,
-        keep_alive="30m",
+        model=model_name or llm_config.default_model,
+        base_url=llm_config.base_url,
+        temperature=llm_config.temperature if temperature is None else temperature,
+        reasoning=llm_config.reasoning,
+        num_ctx=num_ctx or llm_config.num_ctx,
+        num_predict=num_predict or llm_config.num_predict,
+        keep_alive=llm_config.keep_alive,
     )
+
     prompt = ChatPromptTemplate.from_messages([
-            ("system", SYSTEM_PROMPT),
-            ("human", "teach me the following concept: {concept}"),
-        ])
+        ("system", SYSTEM_PROMPT),
+        ("human", "Teach me the following concept at a {level} level: {topic}"),
+    ])
+
     return prompt | llm | StrOutputParser()
 
-    
 
-def teach_concept(concept: str, model_name : str = "qwen3.5:2b") -> str:
-    """Generates a structured explanation (What, Why, How, Example, Implementation) for a concept."""
-    return _get_learn_chain(model_name).invoke({"concept": concept})
+def explain_concept(
+    topic: str,
+    level: str = "Beginner",
+    model_name: str | None = None,
+    **llm_kwargs,
+) -> str:
+    """Returns the complete concept explanation tailored to student level."""
+    chain = _get_teacher_chain(model_name=model_name, **llm_kwargs)
+    return chain.invoke({"topic": topic, "level": level})
 
-def stream_concept(concept: str, model_name: str = "qwen3.5:2b"):
-    """Yields response chunks in real time as the CPU generates them."""
-    for chunk in _get_learn_chain(model_name).stream({"concept": concept}):
+
+def stream_concept(
+    concept: str,
+    level: str = "Beginner",
+    model_name: str | None = None,
+    **llm_kwargs,
+):
+    """Yields explanation chunks in real time as the CPU generates them."""
+    chain = _get_teacher_chain(model_name=model_name, **llm_kwargs)
+    for chunk in chain.stream({"topic": concept, "level": level}):
         yield chunk
 
-if __name__ == "__main__":
-    user_concept = input("Enter a specific concept to learn (press Enter for 'RAG'): ").strip()
-    if not user_concept:
-        user_concept = "RAG (retrival-agumented generation)"
 
-    print(f"\nTeaching  '{user_concept}'...\n")
-    for chunk in stream_concept(user_concept):
-        print(chunk, end="", flush=True)
-    print()
+# Backward-compatible alias for older imports
+teach_concept = explain_concept
