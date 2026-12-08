@@ -1,6 +1,10 @@
 import flet as ft
 from UI.Dashboard_UI import build_dashboard_view
 from UI.Learn_UI import build_learn_view
+from UI.Teacher_UI import build_teacher_view
+from UI.Test_UI import build_test_view
+from UI.History_UI import build_history_view
+from UI.Setting_UI import build_settings_view
 
 def main(page: ft.Page):
     page.title = "Study Assistant AI Agent (UI Prototype)"
@@ -33,9 +37,17 @@ def main(page: ft.Page):
             content_area.content = build_dashboard_view(app_state, switch_view)
         elif index == 1:
             content_area.content = build_learn_view(page, app_state)
+        elif index == 2:
+            content_area.content = build_teacher_view(page, app_state)
+        elif index == 3:
+            content_area.content = build_test_view(page, app_state)
+        elif index == 4:
+            content_area.content = build_history_view(page)
+        elif index == 5:
+            content_area.content = build_settings_view(page, app_state)
         else:
             content_area.content = ft.Column(
-                [
+                [ 
                     ft.Row(
                         [
                             ft.Text(titles[index], size=26, weight=ft.FontWeight.BOLD),
