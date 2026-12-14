@@ -1,203 +1,203 @@
 import flet as ft
-from UI.mock_data import MOCK_HISTORY
+from services.history_service import fetch_history_bundle
 
 
 def build_history_view(page: ft.Page) -> ft.Control:
     """
-    Builds the Study History screen with category tabs (Roadmaps, Notes, Quiz Scores)
-    and a live Markdown reader panel on the right.
+    Builds the Study History screen backed by live MySQL records
+    (saved roadmaps, concept notes, and quiz scores).
     """
-    selected_tab = {"value": "topics"}
+    state = {"category": "topics", "data": {"topics": [], "sessions": [], "quizzes": []}}
 
-    preview_title = ft.Text("Select an item to preview", size=18, weight=ft.FontWeight.BOLD)
+    records_list = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+    preview_title = ft.Text(
+        "Select a saved item on the left to read",
+        size=18,
+        weight=ft.FontWeight.BOLD,
+    )
     preview_meta = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT)
     preview_markdown = ft.Markdown(
-        value="*Click any saved roadmap, concept note, or quiz attempt on the left to inspect it.*",
+        value="*Your saved roadmaps, concept notes, and quiz attempts from MySQL appear here.*",
         selectable=True,
         extension_set=ft.MarkdownExtensionSet.GITHUB_WEB,
     )
 
-    items_list = ft.Column(scroll=ft.ScrollMode.AUTO, expand=True, spacing=8)
+    def load_from_db():
+        try:
+            state["data"] = fetch_history_bundle()
+        except Exception as ex:
+            preview_title.value = "Database Load Error"
+            preview_markdown.value = f"Could not fetch history from MySQL:\n\n`{ex}`"
 
-    def show_preview(title: str, meta: str, md_content: str):
+    def show_preview(title: str, meta: str, body: str):
         preview_title.value = title
         preview_meta.value = meta
-        preview_markdown.value = md_content
+        preview_markdown.value = body
         page.update()
 
-    def render_list():
-        items_list.controls.clear()
-        tab = selected_tab["value"]
+    def render_records():
+        records_list.controls.clear()
+        cat = state["category"]
+        items = state["data"].get(cat, [])
 
-        if tab == "topics":
-            for item in MOCK_HISTORY["topics"]:
-                items_list.controls.append(
+        if not items:
+            records_list.controls.append(
+                ft.Text(
+                    "No saved records in this category yet.",
+                    italic=True,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                )
+            )
+            return
+
+        if cat == "topics":
+            for item in items:
+                records_list.controls.append(
                     ft.Container(
-                        padding=14,
+                        padding=12,
                         border_radius=10,
                         bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
-                        border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
                         ink=True,
-                        on_click=lambda _, i=item: show_preview(
-                            f"Roadmap: {i['topic']}",
-                            f"Saved on {i['created_at']}",
-                            i["content"],
+                        on_click=lambda _, it=item: show_preview(
+                            it["topic"],
+                            f"Saved Roadmap • {it['created_at']}",
+                            it["content"],
                         ),
-                        content=ft.Row(
-                            spacing=12,
+                        content=ft.Column(
+                            spacing=2,
                             controls=[
-                                ft.Icon(ft.Icons.MAP, color=ft.Colors.BLUE_400),
-                                ft.Column(
-                                    expand=True,
-                                    spacing=2,
-                                    controls=[
-                                        ft.Text(item["topic"], weight=ft.FontWeight.W_600),
-                                        ft.Text(item["created_at"], size=12, color=ft.Colors.ON_SURFACE_VARIANT),
-                                    ],
-                                ),
+                                ft.Text(item["topic"], weight=ft.FontWeight.W_600, max_lines=1),
+                                ft.Text(item["created_at"], size=11, color=ft.Colors.ON_SURFACE_VARIANT),
                             ],
                         ),
                     )
                 )
 
-        elif tab == "sessions":
-            for item in MOCK_HISTORY["sessions"]:
-                items_list.controls.append(
+        elif cat == "sessions":
+            for item in items:
+                records_list.controls.append(
                     ft.Container(
-                        padding=14,
+                        padding=12,
                         border_radius=10,
                         bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
-                        border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
                         ink=True,
-                        on_click=lambda _, i=item: show_preview(
-                            f"Concept Note: {i['concept']}",
-                            f"Saved on {i['created_at']}",
-                            i["content"],
+                        on_click=lambda _, it=item: show_preview(
+                            it["concept"],
+                            f"Concept Notes • {it['created_at']}",
+                            it["content"],
                         ),
-                        content=ft.Row(
-                            spacing=12,
+                        content=ft.Column(
+                            spacing=2,
                             controls=[
-                                ft.Icon(ft.Icons.SCHOOL, color=ft.Colors.GREEN_400),
-                                ft.Column(
-                                    expand=True,
-                                    spacing=2,
-                                    controls=[
-                                        ft.Text(item["concept"], weight=ft.FontWeight.W_600),
-                                        ft.Text(item["created_at"], size=12, color=ft.Colors.ON_SURFACE_VARIANT),
-                                    ],
-                                ),
+                                ft.Text(item["concept"], weight=ft.FontWeight.W_600, max_lines=1),
+                                ft.Text(item["created_at"], size=11, color=ft.Colors.ON_SURFACE_VARIANT),
                             ],
                         ),
                     )
                 )
 
-        elif tab == "quizzes":
-            for item in MOCK_HISTORY["quizzes"]:
-                passed = item["percentage"] >= 60.0
-                badge_color = ft.Colors.GREEN_400 if passed else ft.Colors.ERROR
+        elif cat == "quizzes":
+            for item in items:
+                pct = item["percentage"]
+                badge_color = ft.Colors.GREEN_300 if pct >= 60 else ft.Colors.RED_300
                 summary_md = (
-                    f"## Quiz Attempt Summary\n"
-                    f"- **Topic:** {item['topic']}\n"
-                    f"- **Score:** {item['score']} / {item['total']} (**{item['percentage']}%**)\n"
-                    f"- **Date:** {item['created_at']}\n"
-                    f"- **Status:** {'Mastery Threshold Met' if passed else 'Recommended for Teacher Mode Revision'}"
+                    f"## Quiz Result: {item['topic']}\n\n"
+                    f"- **Score:** {item['score']} / {item['total']}\n"
+                    f"- **Percentage:** {pct}%\n"
+                    f"- **Date:** {item['created_at']}\n\n"
+                    f"> *Tip: Scores below 60% are automatically flagged on your Dashboard for revision.*"
                 )
-                items_list.controls.append(
+                records_list.controls.append(
                     ft.Container(
-                        padding=14,
+                        padding=12,
                         border_radius=10,
                         bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
-                        border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
                         ink=True,
-                        on_click=lambda _, i=item, md=summary_md: show_preview(
-                            f"Quiz: {i['topic']}",
-                            f"Attempted on {i['created_at']}",
+                        on_click=lambda _, it=item, md=summary_md: show_preview(
+                            f"Quiz: {it['topic']}",
+                            f"Attempted on {it['created_at']}",
                             md,
                         ),
                         content=ft.Row(
-                            spacing=12,
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                             controls=[
-                                ft.Icon(ft.Icons.QUIZ, color=badge_color),
                                 ft.Column(
-                                    expand=True,
                                     spacing=2,
+                                    expand=True,
                                     controls=[
-                                        ft.Text(item["topic"], weight=ft.FontWeight.W_600),
-                                        ft.Text(
-                                            f"{item['score']}/{item['total']} ({item['percentage']}%) • {item['created_at']}",
-                                            size=12,
-                                            color=badge_color,
-                                        ),
+                                        ft.Text(item["topic"], weight=ft.FontWeight.W_600, max_lines=1),
+                                        ft.Text(item["created_at"], size=11, color=ft.Colors.ON_SURFACE_VARIANT),
                                     ],
                                 ),
+                                ft.Text(f"{pct:.0f}%", weight=ft.FontWeight.BOLD, color=badge_color),
                             ],
                         ),
                     )
                 )
 
+    def switch_category(cat: str):
+        state["category"] = cat
+        render_records()
         page.update()
 
-    def switch_category(tab_key: str):
-        selected_tab["value"] = tab_key
-        btn_roadmaps.style = ft.ButtonStyle(
-            bgcolor=ft.Colors.PRIMARY_CONTAINER if tab_key == "topics" else None
-        )
-        btn_notes.style = ft.ButtonStyle(
-            bgcolor=ft.Colors.PRIMARY_CONTAINER if tab_key == "sessions" else None
-        )
-        btn_quizzes.style = ft.ButtonStyle(
-            bgcolor=ft.Colors.PRIMARY_CONTAINER if tab_key == "quizzes" else None
-        )
-        render_list()
+    def refresh_all(_):
+        load_from_db()
+        render_records()
+        page.update()
 
-    btn_roadmaps = ft.OutlinedButton(
-        f"Roadmaps ({len(MOCK_HISTORY['topics'])})",
-        icon=ft.Icons.MAP,
-        on_click=lambda _: switch_category("topics"),
-    )
-    btn_notes = ft.OutlinedButton(
-        f"Concept Notes ({len(MOCK_HISTORY['sessions'])})",
-        icon=ft.Icons.SCHOOL,
-        on_click=lambda _: switch_category("sessions"),
-    )
-    btn_quizzes = ft.OutlinedButton(
-        f"Quiz Scores ({len(MOCK_HISTORY['quizzes'])})",
-        icon=ft.Icons.QUIZ,
-        on_click=lambda _: switch_category("quizzes"),
-    )
+    load_from_db()
+    render_records()
 
-    switch_category("topics")
+    category_tabs = ft.SegmentedButton(
+        selected={"topics"},
+        on_change=lambda e: switch_category(next(iter(e.control.selected))),
+        segments=[
+            ft.Segment(value="topics", label=ft.Text("Roadmaps"), icon=ft.Icon(ft.Icons.MAP_OUTLINED)),
+            ft.Segment(value="sessions", label=ft.Text("Notes"), icon=ft.Icon(ft.Icons.SCHOOL_OUTLINED)),
+            ft.Segment(value="quizzes", label=ft.Text("Quizzes"), icon=ft.Icon(ft.Icons.QUIZ_OUTLINED)),
+        ],
+    )
 
     return ft.Column(
         expand=True,
         spacing=16,
         controls=[
-            ft.Column(
-                spacing=2,
+            # Header
+            ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 controls=[
-                    ft.Text("Study History", size=26, weight=ft.FontWeight.BOLD),
-                    ft.Text(
-                        "Browse saved learning roadmaps, concept notes, and past quiz scores.",
-                        size=13,
-                        color=ft.Colors.ON_SURFACE_VARIANT,
+                    ft.Column(
+                        spacing=2,
+                        controls=[
+                            ft.Text("Study History", size=26, weight=ft.FontWeight.BOLD),
+                            ft.Text(
+                                "Browse saved roadmaps, concept notes, and quiz scores from MySQL.",
+                                size=13,
+                                color=ft.Colors.ON_SURFACE_VARIANT,
+                            ),
+                        ],
+                    ),
+                    ft.OutlinedButton(
+                        "Refresh",
+                        icon=ft.Icons.REFRESH,
+                        on_click=refresh_all,
                     ),
                 ],
             ),
-            ft.Row(spacing=10, controls=[btn_roadmaps, btn_notes, btn_quizzes]),
+            category_tabs,
+            # Split Pane Browser
             ft.Row(
                 expand=True,
                 spacing=16,
                 controls=[
-                    # Left List Pane
                     ft.Container(
-                        width=340,
-                        padding=12,
+                        width=320,
+                        padding=14,
                         border_radius=12,
                         bgcolor=ft.Colors.SURFACE_CONTAINER,
                         border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
-                        content=items_list,
+                        content=records_list,
                     ),
-                    # Right Reader Pane
                     ft.Container(
                         expand=True,
                         padding=20,
@@ -210,10 +210,10 @@ def build_history_view(page: ft.Page) -> ft.Control:
                             controls=[
                                 preview_title,
                                 preview_meta,
-                                ft.Divider(),
+                                ft.Divider(height=1),
                                 ft.Column(
-                                    scroll=ft.ScrollMode.AUTO,
                                     expand=True,
+                                    scroll=ft.ScrollMode.AUTO,
                                     controls=[preview_markdown],
                                 ),
                             ],

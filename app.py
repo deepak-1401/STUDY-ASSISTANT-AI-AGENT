@@ -1,4 +1,7 @@
 import flet as ft
+from core.config import llm_config
+from core.database import init_db, check_db_connection
+from services.llm_service import check_ollama_status
 from UI.Dashboard_UI import build_dashboard_view
 from UI.Learn_UI import build_learn_view
 from UI.Teacher_UI import build_teacher_view
@@ -6,33 +9,38 @@ from UI.Test_UI import build_test_view
 from UI.History_UI import build_history_view
 from UI.Setting_UI import build_settings_view
 
+
 def main(page: ft.Page):
-    page.title = "Study Assistant AI Agent (UI Prototype)"
+    page.title = "Study Assistant AI Agent"
     page.theme_mode = ft.ThemeMode.DARK
     page.window.width = 1150
     page.window.height = 760
     page.padding = 0
 
-    # Frontend-only UI state
+    try:
+        init_db()
+        db_ok, db_msg = check_db_connection()
+    except Exception as e:
+        db_ok, db_msg = False, f"MySQL Error: {e}"
+
+    ollama_ok, ollama_msg = check_ollama_status()
+
     app_state = {
-        "model_name": "qwen3.5:2b",
-        "temperature": 0.3,
-        "num_ctx": 2048,
-        "num_predict": 1500,
+        "model_name": llm_config.default_model,
+        "temperature": llm_config.temperature,
+        "num_ctx": llm_config.num_ctx,
+        "num_predict": llm_config.num_predict,
+        "db_ok": db_ok,
+        "db_status": db_msg,
+        "ollama_ok": ollama_ok,
+        "ollama_status": ollama_msg,
     }
 
     content_area = ft.Container(expand=True, padding=24)
 
     def switch_view(index: int):
-        rail.selected_index =index
-        titles = [
-            "Dashboard",
-            "Learn Mode",
-            "Teacher Mode",
-            "Test Mode",
-            "Study History",
-            "Settings",
-        ]
+        rail.selected_index = index
+
         if index == 0:
             content_area.content = build_dashboard_view(app_state, switch_view)
         elif index == 1:
@@ -45,27 +53,8 @@ def main(page: ft.Page):
             content_area.content = build_history_view(page)
         elif index == 5:
             content_area.content = build_settings_view(page, app_state)
-        else:
-            content_area.content = ft.Column(
-                [ 
-                    ft.Row(
-                        [
-                            ft.Text(titles[index], size=26, weight=ft.FontWeight.BOLD),
-                            ft.Container(
-                                content=ft.Text("UI Mock Mode", size=12, color=ft.Colors.AMBER_200),
-                                bgcolor=ft.Colors.AMBER_900,
-                                padding=ft.Padding.symmetric(horizontal=10, vertical=4),
-                                border_radius=12,
-                            ),
-                        ],
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    ),
-                    ft.Divider(),
-                    ft.Text(f"Ready to build the {titles[index]} layout."),
-                ],
-                expand=True,
-            )
-            page.update()
+
+        page.update()
 
     rail = ft.NavigationRail(
         selected_index=0,

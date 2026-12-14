@@ -3,6 +3,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from core.config import llm_config
 
+
 SYSTEM_PROMPT = """You are an expert study planner for students.
 Given a broad subject and target duration, create a clear, beginner-friendly learning plan.
 Follow this exact structure using Markdown:

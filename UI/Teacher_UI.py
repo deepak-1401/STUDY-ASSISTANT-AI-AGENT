@@ -1,27 +1,28 @@
 import threading
 import flet as ft
-from UI.mock_data import MOCK_EXPLANATION, mock_stream_text
+from services.llm_service import stream_teacher_mode
+from services.history_service import log_teacher_session
 
 
 def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
     """
-    Builds the Teacher Mode screen with concept input, level selector,
-    live Markdown streaming, and a working Stop Generation button.
+    Builds the Teacher Mode screen with concept input, learning-level selector,
+    live Ollama streaming, automatic MySQL persistence, and Stop Generation.
     """
     stop_event = threading.Event()
     is_generating = {"active": False}
 
     concept_input = ft.TextField(
         label="Enter a specific concept to understand",
-        hint_text="e.g., Vector Databases, RAG, Java Interfaces, Backpropagation",
+        hint_text="e.g., Retrieval-Augmented Generation, Java Streams, Gradient Descent",
         expand=True,
-        on_submit=lambda _: start_explanation(None),
+        on_submit=lambda _: start_generation(None),
     )
 
     level_dropdown = ft.Dropdown(
-        label="Depth",
+        label="Depth Level",
         value="Beginner",
-        width=165,
+        width=180,
         options=[
             ft.dropdown.Option("Beginner"),
             ft.dropdown.Option("Intermediate"),
@@ -37,15 +38,9 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
     )
 
     output_markdown = ft.Markdown(
-        value="*Enter a specific concept above and click **Explain Concept** to preview Teacher Mode.*",
+        value="*Enter a concept above, pick a depth level, and click **Explain Concept**.*",
         selectable=True,
         extension_set=ft.MarkdownExtensionSet.GITHUB_WEB,
-    )
-
-    save_btn = ft.OutlinedButton(
-        "Save Notes (Mock)",
-        icon=ft.Icons.NOTE_ADD_OUTLINED,
-        disabled=True,
     )
 
     def set_generating_state(active: bool):
@@ -60,15 +55,9 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
     def stream_worker(concept: str, level: str):
         collected = []
         try:
-            header = f"*Explanation Depth: **{level}***\n\n"
-            collected.append(header)
-            output_markdown.value = header
-            page.update()
-
-            # Simulates streaming chunks from stream_concept(concept, level)
-            for chunk in mock_stream_text(MOCK_EXPLANATION):
+            for chunk in stream_teacher_mode(concept, level=level, app_state=app_state):
                 if stop_event.is_set():
-                    collected.append("\n\n> *[Explanation stopped by user]*")
+                    collected.append("\n\n> *[Generation stopped by user]*")
                     output_markdown.value = "".join(collected)
                     status_text.value = "Stopped"
                     break
@@ -77,14 +66,16 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
                 output_markdown.value = "".join(collected)
                 page.update()
             else:
-                status_text.value = f"Completed explanation for '{concept}' ({level})"
-                save_btn.disabled = False
+                final_text = "".join(collected).strip()
+                if final_text:
+                    log_teacher_session(concept, final_text)
+                status_text.value = f"Completed & saved '{concept}' ({level}) notes to MySQL!"
         except Exception as ex:
             status_text.value = f"Error: {ex}"
         finally:
             set_generating_state(False)
 
-    def start_explanation(_):
+    def start_generation(_):
         concept = concept_input.value.strip()
         if not concept:
             status_text.value = "Please enter a concept first."
@@ -96,38 +87,30 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
 
         level = level_dropdown.value or "Beginner"
         stop_event.clear()
-        save_btn.disabled = True
         output_markdown.value = ""
-        status_text.value = f"Explaining '{concept}' ({level})..."
+        status_text.value = f"Explaining '{concept}' ({level} level)..."
         set_generating_state(True)
 
         threading.Thread(
             target=stream_worker, args=(concept, level), daemon=True
         ).start()
 
-    def stop_explanation(_):
+    def stop_generation(_):
         stop_event.set()
         status_text.value = "Stopping..."
         page.update()
 
-    def on_mock_save(_):
-        status_text.value = f"Saved '{concept_input.value.strip()}' notes to mock history!"
-        save_btn.disabled = True
-        page.update()
-
-    save_btn.on_click = on_mock_save
-
     explain_btn = ft.FilledButton(
         "Explain Concept",
         icon=ft.Icons.SCHOOL,
-        on_click=start_explanation,
+        on_click=start_generation,
     )
 
     stop_btn = ft.FilledTonalButton(
         "Stop Generation",
         icon=ft.Icons.STOP_CIRCLE_OUTLINED,
         visible=False,
-        on_click=stop_explanation,
+        on_click=stop_generation,
         style=ft.ButtonStyle(color=ft.Colors.ERROR),
     )
 
@@ -136,24 +119,18 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
         spacing=16,
         controls=[
             # Header
-            ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            ft.Column(
+                spacing=2,
                 controls=[
-                    ft.Column(
-                        spacing=2,
-                        controls=[
-                            ft.Text("Teacher Mode", size=26, weight=ft.FontWeight.BOLD),
-                            ft.Text(
-                                "First-principles breakdown: What, Why, How, Analogy & Practical Example.",
-                                size=13,
-                                color=ft.Colors.ON_SURFACE_VARIANT,
-                            ),
-                        ],
+                    ft.Text("Teacher Mode", size=26, weight=ft.FontWeight.BOLD),
+                    ft.Text(
+                        "First-principles explanations tailored to your selected learning level.",
+                        size=13,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
                     ),
-                    save_btn,
                 ],
             ),
-            # Input Bar + Depth Selector
+            # Input Bar
             ft.Row(
                 spacing=12,
                 controls=[

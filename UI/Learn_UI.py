@@ -1,12 +1,13 @@
 import threading
 import flet as ft
-from UI.mock_data import MOCK_ROADMAP, mock_stream_text
+from services.llm_service import stream_learn_mode
+from services.history_service import log_learning_roadmap
 
 
 def build_learn_view(page: ft.Page, app_state: dict) -> ft.Control:
     """
-    Builds the Learn Mode screen with simulated live streaming,
-    loading indicator, and a working Stop Generation button.
+    Builds the Learn Mode screen with live Ollama streaming,
+    loading indicator, automatic MySQL persistence, and a Stop Generation button.
     """
     stop_event = threading.Event()
     is_generating = {"active": False}
@@ -16,7 +17,6 @@ def build_learn_view(page: ft.Page, app_state: dict) -> ft.Control:
         hint_text="e.g., Artificial Intelligence, Java Programming, System Design",
         expand=True,
         on_submit=lambda _: start_generation(None),
-        
     )
 
     status_ring = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
@@ -27,15 +27,9 @@ def build_learn_view(page: ft.Page, app_state: dict) -> ft.Control:
     )
 
     output_markdown = ft.Markdown(
-        value="*Enter a topic above and click **Generate Roadmap** to preview Learn Mode.*",
+        value="*Enter a topic above and click **Generate Roadmap** to start Learn Mode.*",
         selectable=True,
         extension_set=ft.MarkdownExtensionSet.GITHUB_WEB,
-    )
-
-    save_btn = ft.OutlinedButton(
-        "Save Roadmap (Mock)",
-        icon=ft.Icons.BOOKMARK_ADD_OUTLINED,
-        disabled=True,
     )
 
     def set_generating_state(active: bool):
@@ -49,8 +43,7 @@ def build_learn_view(page: ft.Page, app_state: dict) -> ft.Control:
     def stream_worker(topic: str):
         collected = []
         try:
-            # Simulates streaming chunks from stream_learning_plan(topic)
-            for chunk in mock_stream_text(MOCK_ROADMAP):
+            for chunk in stream_learn_mode(topic, duration="4 weeks", app_state=app_state):
                 if stop_event.is_set():
                     collected.append("\n\n> *[Generation stopped by user]*")
                     output_markdown.value = "".join(collected)
@@ -61,8 +54,10 @@ def build_learn_view(page: ft.Page, app_state: dict) -> ft.Control:
                 output_markdown.value = "".join(collected)
                 page.update()
             else:
-                status_text.value = f"Completed roadmap for '{topic}'"
-                save_btn.disabled = False
+                final_text = "".join(collected).strip()
+                if final_text:
+                    log_learning_roadmap(topic, final_text)
+                status_text.value = f"Completed & saved roadmap for '{topic}' to MySQL!"
         except Exception as ex:
             status_text.value = f"Error: {ex}"
         finally:
@@ -79,7 +74,6 @@ def build_learn_view(page: ft.Page, app_state: dict) -> ft.Control:
             return
 
         stop_event.clear()
-        save_btn.disabled = True
         output_markdown.value = ""
         status_text.value = f"Generating roadmap for '{topic}'..."
         set_generating_state(True)
@@ -91,13 +85,6 @@ def build_learn_view(page: ft.Page, app_state: dict) -> ft.Control:
         stop_event.set()
         status_text.value = "Stopping..."
         page.update()
-
-    def on_mock_save(_):
-        status_text.value = f"Saved '{topic_input.value.strip()}' to mock history!"
-        save_btn.disabled = True
-        page.update()
-
-    save_btn.on_click = on_mock_save
 
     generate_btn = ft.FilledButton(
         "Generate Roadmap",
@@ -118,21 +105,15 @@ def build_learn_view(page: ft.Page, app_state: dict) -> ft.Control:
         spacing=16,
         controls=[
             # Header
-            ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            ft.Column(
+                spacing=2,
                 controls=[
-                    ft.Column(
-                        spacing=2,
-                        controls=[
-                            ft.Text("Learn Mode", size=26, weight=ft.FontWeight.BOLD),
-                            ft.Text(
-                                "Generate a structured overview, multi-stage roadmap, and weekly timeline.",
-                                size=13,
-                                color=ft.Colors.ON_SURFACE_VARIANT,
-                            ),
-                        ],
+                    ft.Text("Learn Mode", size=26, weight=ft.FontWeight.BOLD),
+                    ft.Text(
+                        "Generate a structured overview, multi-stage roadmap, and weekly timeline.",
+                        size=13,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
                     ),
-                    save_btn,
                 ],
             ),
             # Input Bar
