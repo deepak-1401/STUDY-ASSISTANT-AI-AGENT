@@ -1,3 +1,4 @@
+import json
 import urllib.request
 from core.config import llm_config
 from core.modes.learn_mode import generate_learning_plan, stream_learning_plan
@@ -14,6 +15,28 @@ def check_ollama_status() -> tuple[bool, str]:
         return False, f"Ollama HTTP {req.status}"
     except Exception:
         return False, "Ollama Offline (start Ollama app)"
+
+
+def warmup_ollama(model_name: str | None = None) -> bool:
+    """Preloads the configured Ollama model into memory without generating tokens."""
+    payload = json.dumps({
+        "model": model_name or llm_config.default_model,
+        "prompt": "",
+        "keep_alive": llm_config.keep_alive,
+        "stream": False,
+        "options": {"num_ctx": llm_config.num_ctx},
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"{llm_config.base_url}/api/generate",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
 
 
 def _extract_llm_kwargs(app_state: dict | None = None) -> dict:

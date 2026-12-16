@@ -1,6 +1,6 @@
 import flet as ft
 from services.progress_service import get_dashboard_summary
-from services.history_service import fetch_history_bundle
+from services.history_service import fetch_history_index
 
 
 def build_dashboard_view(app_state: dict, switch_view) -> ft.Control:
@@ -10,7 +10,7 @@ def build_dashboard_view(app_state: dict, switch_view) -> ft.Control:
     """
     try:
         summary = get_dashboard_summary()
-        history = fetch_history_bundle()
+        history = fetch_history_index(limit=2)
     except Exception:
         summary = {
             "roadmaps_count": 0,

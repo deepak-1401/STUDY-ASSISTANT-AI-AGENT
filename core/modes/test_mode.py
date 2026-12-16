@@ -1,8 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, Field
-from langchain_ollama import ChatOllama
 from langchain_core.prompts import ChatPromptTemplate
-from core.config import llm_config
+from core.modes._llm_factory import get_chat_ollama
 
 
 class MCQ(BaseModel):
@@ -31,6 +30,12 @@ Rules:
 - Keep explanations concise and clear."""
 
 
+_QUIZ_PROMPT = ChatPromptTemplate.from_messages([
+    ("system", SYSTEM_PROMPT),
+    ("human", "Generate {count} {difficulty}-level multiple-choice questions on the topic: {topic}"),
+])
+
+
 def generate_quiz(
     topic: str,
     difficulty: str = "Medium",
@@ -43,24 +48,15 @@ def generate_quiz(
     """Generates a structured Quiz object with difficulty support."""
     q_count = num_questions if num_questions is not None else count
 
-    llm = ChatOllama(
-        model=model_name or llm_config.default_model,
-        base_url=llm_config.base_url,
+    llm = get_chat_ollama(
+        model_name=model_name,
         temperature=0,
-        reasoning=llm_config.reasoning,
-        num_ctx=num_ctx or llm_config.num_ctx,
-        num_predict=num_predict or llm_config.num_predict,
-        keep_alive=llm_config.keep_alive,
+        num_ctx=num_ctx,
+        num_predict=num_predict,
     )
 
     structured_llm = llm.with_structured_output(Quiz, method="json_schema")
-
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", SYSTEM_PROMPT),
-        ("human", "Generate {count} {difficulty}-level multiple-choice questions on the topic: {topic}"),
-    ])
-
-    chain = prompt | structured_llm
+    chain = _QUIZ_PROMPT | structured_llm
     quiz = chain.invoke({"topic": topic, "difficulty": difficulty, "count": q_count})
     quiz.difficulty = difficulty
     return quiz

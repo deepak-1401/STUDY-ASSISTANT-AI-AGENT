@@ -1,27 +1,51 @@
 from contextlib import contextmanager
 from pathlib import Path
+import threading
 import mysql.connector
+from mysql.connector import pooling
 from core.config import db_config
 
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "database" / "schema.sql"
 
+_pool_lock = threading.Lock()
+_db_pool: pooling.MySQLConnectionPool | None = None
+
+
+def _get_pool() -> pooling.MySQLConnectionPool:
+    """Lazily initializes a thread-safe MySQL connection pool."""
+    global _db_pool
+    if _db_pool is None:
+        with _pool_lock:
+            if _db_pool is None:
+                _db_pool = pooling.MySQLConnectionPool(
+                    pool_name="study_assistant_pool",
+                    pool_size=5,
+                    pool_reset_session=True,
+                    host=db_config.host,
+                    port=db_config.port,
+                    user=db_config.user,
+                    password=db_config.password,
+                    database=db_config.database,
+                )
+    return _db_pool
+
 
 def _connect(include_db: bool = True):
-    kwargs = {
-        "host": db_config.host,
-        "port": db_config.port,
-        "user": db_config.user,
-        "password": db_config.password,
-    }
     if include_db:
-        kwargs["database"] = db_config.database
-    return mysql.connector.connect(**kwargs)
+        return _get_pool().get_connection()
+    return mysql.connector.connect(
+        host=db_config.host,
+        port=db_config.port,
+        user=db_config.user,
+        password=db_config.password,
+    )
 
 
 @contextmanager
 def get_db_transaction(dictionary: bool = False):
     """Provides a cursor inside an atomic transaction (auto-commits or rolls back)."""
     conn = _connect(include_db=True)
+    conn.ping(reconnect=True, attempts=1, delay=0)
     cursor = conn.cursor(dictionary=dictionary)
     try:
         yield conn, cursor
@@ -38,7 +62,10 @@ def check_db_connection() -> tuple[bool, str]:
     """Quick health check used by the desktop UI status indicator."""
     try:
         conn = _connect(include_db=True)
-        conn.close()
+        try:
+            conn.ping(reconnect=True, attempts=1, delay=0)
+        finally:
+            conn.close()
         return True, "MySQL Connected"
     except Exception as e:
         return False, f"MySQL Error: {e}"

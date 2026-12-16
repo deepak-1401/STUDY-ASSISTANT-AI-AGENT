@@ -1,7 +1,6 @@
-from langchain_ollama import ChatOllama
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
-from core.config import llm_config
+from core.modes._llm_factory import get_chat_ollama
 
 
 SYSTEM_PROMPT = """You are an expert study planner for students.
@@ -23,28 +22,26 @@ Provide a realistic schedule fitting within {duration}, assuming 1 hour of study
 Keep the language clear, structured, and direct."""
 
 
+_LEARN_PROMPT = ChatPromptTemplate.from_messages([
+    ("system", SYSTEM_PROMPT),
+    ("human", "Create a {duration} study plan for the subject: {subject}"),
+])
+_STR_PARSER = StrOutputParser()
+
+
 def _get_learn_chain(
     model_name: str | None = None,
     temperature: float | None = None,
     num_ctx: int | None = None,
     num_predict: int | None = None,
 ):
-    llm = ChatOllama(
-        model=model_name or llm_config.default_model,
-        base_url=llm_config.base_url,
-        temperature=llm_config.temperature if temperature is None else temperature,
-        reasoning=llm_config.reasoning,
-        num_ctx=num_ctx or llm_config.num_ctx,
-        num_predict=num_predict or llm_config.num_predict,
-        keep_alive=llm_config.keep_alive,
+    llm = get_chat_ollama(
+        model_name=model_name,
+        temperature=temperature,
+        num_ctx=num_ctx,
+        num_predict=num_predict,
     )
-
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", SYSTEM_PROMPT),
-        ("human", "Create a {duration} study plan for the subject: {subject}"),
-    ])
-
-    return prompt | llm | StrOutputParser()
+    return _LEARN_PROMPT | llm | _STR_PARSER
 
 
 def generate_learning_plan(

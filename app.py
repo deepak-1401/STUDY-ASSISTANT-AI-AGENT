@@ -1,7 +1,8 @@
+import threading
 import flet as ft
 from core.config import llm_config
 from core.database import init_db, check_db_connection
-from services.llm_service import check_ollama_status
+from services.llm_service import check_ollama_status, warmup_ollama
 from UI.Dashboard_UI import build_dashboard_view
 from UI.Learn_UI import build_learn_view
 from UI.Teacher_UI import build_teacher_view
@@ -24,6 +25,12 @@ def main(page: ft.Page):
         db_ok, db_msg = False, f"MySQL Error: {e}"
 
     ollama_ok, ollama_msg = check_ollama_status()
+    if ollama_ok:
+        threading.Thread(
+            target=warmup_ollama,
+            args=(llm_config.default_model,),
+            daemon=True,
+        ).start()
 
     app_state = {
         "model_name": llm_config.default_model,

@@ -1,5 +1,9 @@
 import flet as ft
-from services.history_service import fetch_history_bundle
+from services.history_service import (
+    fetch_history_index,
+    fetch_topic_content,
+    fetch_session_content,
+)
 
 
 def build_history_view(page: ft.Page) -> ft.Control:
@@ -30,7 +34,7 @@ def build_history_view(page: ft.Page) -> ft.Control:
 
     def load_from_db():
         try:
-            state["data"] = fetch_history_bundle()
+            state["data"] = fetch_history_index()
         except Exception as ex:
             preview_title.value = "Database Load Error"
             preview_markdown.value = f"Could not fetch history from MySQL:\n\n`{ex}`"
@@ -51,6 +55,20 @@ def build_history_view(page: ft.Page) -> ft.Control:
         preview_meta.value = meta
         preview_markdown.value = body
         page.update()
+
+    def open_lazy_record(item: dict, kind: str, title: str, meta: str):
+        body = item.get("content")
+        if body is None:
+            try:
+                body = (
+                    fetch_topic_content(item["id"])
+                    if kind == "topic"
+                    else fetch_session_content(item["id"])
+                )
+                item["content"] = body
+            except Exception as ex:
+                body = f"Could not load content from MySQL:\n\n`{ex}`"
+        show_preview(title, meta, body)
 
     def render_records():
         records_list.controls.clear()
@@ -75,10 +93,11 @@ def build_history_view(page: ft.Page) -> ft.Control:
                         border_radius=10,
                         bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
                         ink=True,
-                        on_click=lambda _, it=item: show_preview(
+                        on_click=lambda _, it=item: open_lazy_record(
+                            it,
+                            "topic",
                             it["topic"],
                             f"Saved Roadmap • {it['created_at']}",
-                            it["content"],
                         ),
                         content=ft.Column(
                             spacing=2,
@@ -107,10 +126,11 @@ def build_history_view(page: ft.Page) -> ft.Control:
                         border_radius=10,
                         bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
                         ink=True,
-                        on_click=lambda _, it=item: show_preview(
+                        on_click=lambda _, it=item: open_lazy_record(
+                            it,
+                            "session",
                             it["concept"],
                             f"Concept Notes • {it['created_at']}",
-                            it["content"],
                         ),
                         content=ft.Column(
                             spacing=2,

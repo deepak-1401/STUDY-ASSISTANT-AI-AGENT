@@ -2,9 +2,6 @@ from core.database import (
     get_db_transaction,
     save_topic,
     save_session,
-    get_all_topics,
-    get_all_sessions,
-    get_quiz_results,
 )
 
 
@@ -123,19 +120,19 @@ def _classify_mastery(score: float) -> str:
     return "Weak"
 
 
-def fetch_history_bundle() -> dict:
-    """Returns formatted history lists matching what History_UI and Dashboard_UI expect."""
-    topics = get_all_topics()
-    sessions = get_all_sessions()
-    quizzes = get_quiz_results()
-
+def _format_history_rows(
+    topics: list[dict],
+    sessions: list[dict],
+    quizzes: list[dict],
+    include_content: bool = False,
+) -> dict:
     return {
         "topics": [
             {
                 "id": t["id"],
                 "topic": t["topic"],
                 "created_at": str(t["created_at"]),
-                "content": t["roadmap"],
+                **({"content": t["roadmap"]} if include_content else {}),
             }
             for t in topics
         ],
@@ -144,7 +141,7 @@ def fetch_history_bundle() -> dict:
                 "id": s["id"],
                 "concept": s["concept"],
                 "created_at": str(s["created_at"]),
-                "content": s["explanation"],
+                **({"content": s["explanation"]} if include_content else {}),
             }
             for s in sessions
         ],
@@ -160,3 +157,67 @@ def fetch_history_bundle() -> dict:
             for q in quizzes
         ],
     }
+
+
+def fetch_history_index(limit: int | None = None) -> dict:
+    """Returns lightweight history metadata without LONGTEXT content blobs."""
+    limit_clause = " LIMIT %s" if limit is not None else ""
+    params = (limit,) if limit is not None else ()
+
+    with get_db_transaction(dictionary=True) as (_, cursor):
+        cursor.execute(
+            f"SELECT id, topic, created_at FROM topics ORDER BY id DESC{limit_clause}",
+            params,
+        )
+        topics = cursor.fetchall()
+
+        cursor.execute(
+            f"SELECT id, concept, created_at FROM sessions ORDER BY id DESC{limit_clause}",
+            params,
+        )
+        sessions = cursor.fetchall()
+
+        cursor.execute(
+            f"SELECT id, topic, score, total, percentage, created_at FROM quiz_results ORDER BY id DESC{limit_clause}",
+            params,
+        )
+        quizzes = cursor.fetchall()
+
+    return _format_history_rows(topics, sessions, quizzes, include_content=False)
+
+
+def fetch_topic_content(topic_id: int) -> str:
+    """Lazy-loads the full roadmap markdown for a single topic record."""
+    with get_db_transaction(dictionary=True) as (_, cursor):
+        cursor.execute("SELECT roadmap FROM topics WHERE id = %s", (topic_id,))
+        row = cursor.fetchone()
+        return row["roadmap"] if row else ""
+
+
+def fetch_session_content(session_id: int) -> str:
+    """Lazy-loads the full explanation markdown for a single session record."""
+    with get_db_transaction(dictionary=True) as (_, cursor):
+        cursor.execute("SELECT explanation FROM sessions WHERE id = %s", (session_id,))
+        row = cursor.fetchone()
+        return row["explanation"] if row else ""
+
+
+def fetch_history_bundle() -> dict:
+    """Returns formatted history lists matching what History_UI and Dashboard_UI expect."""
+    with get_db_transaction(dictionary=True) as (_, cursor):
+        cursor.execute(
+            "SELECT id, topic, roadmap, created_at FROM topics ORDER BY id DESC"
+        )
+        topics = cursor.fetchall()
+
+        cursor.execute(
+            "SELECT id, concept, explanation, created_at FROM sessions ORDER BY id DESC"
+        )
+        sessions = cursor.fetchall()
+
+        cursor.execute(
+            "SELECT id, topic, score, total, percentage, created_at FROM quiz_results ORDER BY id DESC"
+        )
+        quizzes = cursor.fetchall()
+
+    return _format_history_rows(topics, sessions, quizzes, include_content=True)

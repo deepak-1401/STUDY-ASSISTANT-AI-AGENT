@@ -1,7 +1,6 @@
-from langchain_ollama import ChatOllama
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
-from core.config import llm_config
+from core.modes._llm_factory import get_chat_ollama
 
 SYSTEM_PROMPT = """You are a patient, expert teacher for students.
 Tailor your depth to the student's requested level ({level}):
@@ -29,28 +28,26 @@ Provide a short, runnable code snippet or a 3-step hands-on mini exercise to try
 Keep the explanation clear, practical, and easy to follow."""
 
 
+_TEACHER_PROMPT = ChatPromptTemplate.from_messages([
+    ("system", SYSTEM_PROMPT),
+    ("human", "Teach me the following concept at a {level} level: {topic}"),
+])
+_STR_PARSER = StrOutputParser()
+
+
 def _get_teacher_chain(
     model_name: str | None = None,
     temperature: float | None = None,
     num_ctx: int | None = None,
     num_predict: int | None = None,
 ):
-    llm = ChatOllama(
-        model=model_name or llm_config.default_model,
-        base_url=llm_config.base_url,
-        temperature=llm_config.temperature if temperature is None else temperature,
-        reasoning=llm_config.reasoning,
-        num_ctx=num_ctx or llm_config.num_ctx,
-        num_predict=num_predict or llm_config.num_predict,
-        keep_alive=llm_config.keep_alive,
+    llm = get_chat_ollama(
+        model_name=model_name,
+        temperature=temperature,
+        num_ctx=num_ctx,
+        num_predict=num_predict,
     )
-
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", SYSTEM_PROMPT),
-        ("human", "Teach me the following concept at a {level} level: {topic}"),
-    ])
-
-    return prompt | llm | StrOutputParser()
+    return _TEACHER_PROMPT | llm | _STR_PARSER
 
 
 def explain_concept(
