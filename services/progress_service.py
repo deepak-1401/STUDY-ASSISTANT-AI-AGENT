@@ -8,7 +8,7 @@ def get_topic_mastery(student_id: int = 1) -> list[dict]:
             SELECT topic_name, attempts_count, correct_answers,
                    total_questions, mastery_score, status, last_practiced
             FROM topic_mastery
-            WHERE student_id = %s
+            WHERE student_id = ?
             ORDER BY mastery_score ASC
             """,
             (student_id,),
@@ -24,7 +24,7 @@ def _fetch_weak_topics(cursor, student_id: int, threshold: float) -> list[dict]:
                attempts_count AS attempts,
                status
         FROM topic_mastery
-        WHERE student_id = %s AND mastery_score < %s
+        WHERE student_id = ? AND mastery_score < ?
         ORDER BY mastery_score ASC
         """,
         (student_id, threshold),

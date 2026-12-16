@@ -7,7 +7,7 @@ from services.history_service import log_completed_quiz
 def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
     """
     Builds the interactive Test Mode screen backed by Pydantic-validated MCQs
-    and atomic MySQL quiz + mastery logging.
+    and atomic SQLite quiz + mastery logging.
     """
     quiz_state = {"quiz": None, "topic": "", "difficulty": "Medium", "selections": {}}
 
@@ -225,18 +225,18 @@ def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
         score = evaluation["score"]
         pct = evaluation["percentage"]
         passed = pct >= 60
-        result_banner.bgcolor = ft.Colors.GREEN_950 if passed else ft.Colors.RED_950
+        result_banner.bgcolor = ft.Colors.GREEN_900 if passed else ft.Colors.RED_900
         result_banner.border = ft.Border.all(1, ft.Colors.GREEN_400 if passed else ft.Colors.RED_500)
         result_banner.padding = 14
         result_banner.border_radius = 12
         result_banner.content = ft.Text(
-            f"Quiz Complete & Saved to MySQL! Score: {score}/{total} ({pct}%)"
+            f"Quiz Complete & Saved to SQLite! Score: {score}/{total} ({pct}%)"
             + ("" if passed else " — Flagged on Dashboard for revision."),
             weight=ft.FontWeight.BOLD,
             color=ft.Colors.GREEN_200 if passed else ft.Colors.RED_200,
         )
         result_banner.visible = True
-        status_text.value = "Results and topic mastery updated in MySQL."
+        status_text.value = "Results and topic mastery updated in SQLite."
         page.update()
 
     return ft.Column(

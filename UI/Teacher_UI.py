@@ -8,7 +8,7 @@ from services.history_service import log_teacher_session
 def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
     """
     Builds the Teacher Mode screen with depth-level selection,
-    event-loop-safe streaming, Stop Generation, and MySQL persistence.
+    event-loop-safe streaming, Stop Generation, and SQLite persistence.
     """
     stop_event = threading.Event()
     is_generating = {"active": False}
@@ -96,7 +96,7 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
             page.run_task(
                 push_ui_update,
                 final_text,
-                f"Completed & saved '{concept}' ({level}) notes to MySQL!",
+                f"Completed & saved '{concept}' ({level}) notes to SQLite!",
                 False,
             )
         except Exception as ex:

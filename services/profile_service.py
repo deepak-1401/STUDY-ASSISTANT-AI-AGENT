@@ -4,7 +4,7 @@ from core.database import get_db_transaction
 def get_student_profile(student_id: int = 1) -> dict:
     with get_db_transaction(dictionary=True) as (_, cursor):
         cursor.execute(
-            "SELECT * FROM student_profile WHERE id = %s",
+            "SELECT * FROM student_profile WHERE id = ?",
             (student_id,),
         )
         row = cursor.fetchone()
@@ -31,12 +31,13 @@ def update_student_profile(
         cursor.execute(
             """
             UPDATE student_profile
-            SET name = %s,
-                learning_level = %s,
-                learning_goals = %s,
-                daily_study_hours = %s,
-                preferred_difficulty = %s
-            WHERE id = %s
+            SET name = ?,
+                learning_level = ?,
+                learning_goals = ?,
+                daily_study_hours = ?,
+                preferred_difficulty = ?,
+                updated_at = datetime('now', 'localtime')
+            WHERE id = ?
             """,
             (
                 name,

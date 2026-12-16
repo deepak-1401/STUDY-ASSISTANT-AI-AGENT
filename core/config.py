@@ -1,17 +1,20 @@
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
 
+APP_DATA_DIR = Path.home() / ".study_assistant"
+APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+
 
 @dataclass(frozen=True)
 class DBConfig:
-    host: str = os.getenv("MYSQL_HOST", "localhost")
-    port: int = int(os.getenv("MYSQL_PORT", "3306"))
-    user: str = os.getenv("MYSQL_USER", "root")
-    password: str = os.getenv("MYSQL_PASSWORD", "")
-    database: str = os.getenv("MYSQL_DATABASE", "study_assistant")
+    sqlite_path: str = os.getenv(
+        "SQLITE_DB_PATH",
+        str(APP_DATA_DIR / "study_assistant.db"),
+    )
 
 
 @dataclass(frozen=True)

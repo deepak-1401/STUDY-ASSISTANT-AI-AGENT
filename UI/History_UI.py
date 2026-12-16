@@ -8,7 +8,7 @@ from services.history_service import (
 
 def build_history_view(page: ft.Page) -> ft.Control:
     """
-    Builds the Study History screen backed by live MySQL records
+    Builds the Study History screen backed by live SQLite records
     (saved roadmaps, concept notes, and quiz scores).
     """
     state = {"category": "topics", "data": {"topics": [], "sessions": [], "quizzes": []}}
@@ -27,7 +27,7 @@ def build_history_view(page: ft.Page) -> ft.Control:
     )
     preview_meta = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT)
     preview_markdown = ft.Markdown(
-        value="*Your saved roadmaps, concept notes, and quiz attempts from MySQL appear here.*",
+        value="*Your saved roadmaps, concept notes, and quiz attempts from SQLite appear here.*",
         selectable=True,
         extension_set=ft.MarkdownExtensionSet.GITHUB_WEB,
     )
@@ -37,7 +37,7 @@ def build_history_view(page: ft.Page) -> ft.Control:
             state["data"] = fetch_history_index()
         except Exception as ex:
             preview_title.value = "Database Load Error"
-            preview_markdown.value = f"Could not fetch history from MySQL:\n\n`{ex}`"
+            preview_markdown.value = f"Could not fetch history from SQLite:\n\n`{ex}`"
 
     def reset_preview(cat: str):
         labels = {
@@ -67,7 +67,7 @@ def build_history_view(page: ft.Page) -> ft.Control:
                 )
                 item["content"] = body
             except Exception as ex:
-                body = f"Could not load content from MySQL:\n\n`{ex}`"
+                body = f"Could not load content from SQLite:\n\n`{ex}`"
         show_preview(title, meta, body)
 
     def render_records():
@@ -238,7 +238,7 @@ def build_history_view(page: ft.Page) -> ft.Control:
                         controls=[
                             ft.Text("Study History", size=26, weight=ft.FontWeight.BOLD),
                             ft.Text(
-                                "Browse saved roadmaps, concept notes, and quiz scores from MySQL.",
+                                "Browse saved roadmaps, concept notes, and quiz scores from SQLite.",
                                 size=13,
                                 color=ft.Colors.ON_SURFACE_VARIANT,
                             ),

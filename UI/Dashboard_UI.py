@@ -5,8 +5,8 @@ from services.history_service import fetch_history_index
 
 def build_dashboard_view(app_state: dict, switch_view) -> ft.Control:
     """
-    Builds the live Dashboard screen pulling real metrics from MySQL
-    and live health status for Ollama and MySQL.
+    Builds the live Dashboard screen pulling real metrics from SQLite
+    and live health status for Ollama and SQLite.
     """
     try:
         summary = get_dashboard_summary()
@@ -186,7 +186,7 @@ def build_dashboard_view(app_state: dict, switch_view) -> ft.Control:
                         spacing=8,
                         controls=[
                             status_pill(app_state.get("ollama_ok", False), app_state.get("ollama_status", "Ollama")),
-                            status_pill(app_state.get("db_ok", False), app_state.get("db_status", "MySQL")),
+                            status_pill(app_state.get("db_ok", False), app_state.get("db_status", "SQLite")),
                         ],
                     ),
                 ],

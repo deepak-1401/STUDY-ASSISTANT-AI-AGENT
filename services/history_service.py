@@ -33,7 +33,7 @@ def log_completed_quiz(
     with get_db_transaction() as (_, cursor):
         # 1. Insert quiz summary
         cursor.execute(
-            "INSERT INTO quiz_results (topic, score, total, percentage) VALUES (%s, %s, %s, %s)",
+            "INSERT INTO quiz_results (topic, score, total, percentage) VALUES (?, ?, ?, ?)",
             (topic, score, total, percentage),
         )
         quiz_result_id = cursor.lastrowid
@@ -46,7 +46,7 @@ def log_completed_quiz(
                     quiz_result_id, topic, difficulty, question_text,
                     option_a, option_b, option_c, option_d,
                     correct_answer, user_answer, is_correct, explanation
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     quiz_result_id,
@@ -59,7 +59,7 @@ def log_completed_quiz(
                     item["option_d"],
                     item["correct_answer"],
                     item["user_answer"],
-                    item["is_correct"],
+                    int(bool(item["is_correct"])),
                     item["explanation"],
                 ),
             )
@@ -69,7 +69,7 @@ def log_completed_quiz(
             """
             SELECT id, attempts_count, correct_answers, total_questions
             FROM topic_mastery
-            WHERE student_id = %s AND topic_name = %s
+            WHERE student_id = ? AND topic_name = ?
             """,
             (student_id, topic),
         )
@@ -85,12 +85,13 @@ def log_completed_quiz(
             cursor.execute(
                 """
                 UPDATE topic_mastery
-                SET attempts_count = %s,
-                    correct_answers = %s,
-                    total_questions = %s,
-                    mastery_score = %s,
-                    status = %s
-                WHERE id = %s
+                SET attempts_count = ?,
+                    correct_answers = ?,
+                    total_questions = ?,
+                    mastery_score = ?,
+                    status = ?,
+                    last_practiced = datetime('now', 'localtime')
+                WHERE id = ?
                 """,
                 (new_attempts, new_correct, new_total, mastery, status, row_id),
             )
@@ -102,7 +103,7 @@ def log_completed_quiz(
                 INSERT INTO topic_mastery (
                     student_id, topic_name, attempts_count,
                     correct_answers, total_questions, mastery_score, status
-                ) VALUES (%s, %s, 1, %s, %s, %s, %s)
+                ) VALUES (?, ?, 1, ?, ?, ?, ?)
                 """,
                 (student_id, topic, score, total, mastery, status),
             )
@@ -161,7 +162,7 @@ def _format_history_rows(
 
 def fetch_history_index(limit: int | None = None) -> dict:
     """Returns lightweight history metadata without LONGTEXT content blobs."""
-    limit_clause = " LIMIT %s" if limit is not None else ""
+    limit_clause = " LIMIT ?" if limit is not None else ""
     params = (limit,) if limit is not None else ()
 
     with get_db_transaction(dictionary=True) as (_, cursor):
@@ -189,7 +190,7 @@ def fetch_history_index(limit: int | None = None) -> dict:
 def fetch_topic_content(topic_id: int) -> str:
     """Lazy-loads the full roadmap markdown for a single topic record."""
     with get_db_transaction(dictionary=True) as (_, cursor):
-        cursor.execute("SELECT roadmap FROM topics WHERE id = %s", (topic_id,))
+        cursor.execute("SELECT roadmap FROM topics WHERE id = ?", (topic_id,))
         row = cursor.fetchone()
         return row["roadmap"] if row else ""
 
@@ -197,7 +198,7 @@ def fetch_topic_content(topic_id: int) -> str:
 def fetch_session_content(session_id: int) -> str:
     """Lazy-loads the full explanation markdown for a single session record."""
     with get_db_transaction(dictionary=True) as (_, cursor):
-        cursor.execute("SELECT explanation FROM sessions WHERE id = %s", (session_id,))
+        cursor.execute("SELECT explanation FROM sessions WHERE id = ?", (session_id,))
         row = cursor.fetchone()
         return row["explanation"] if row else ""
 

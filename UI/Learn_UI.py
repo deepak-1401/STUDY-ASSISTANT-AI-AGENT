@@ -8,7 +8,7 @@ from services.history_service import log_learning_roadmap
 def build_learn_view(page: ft.Page, app_state: dict) -> ft.Control:
     """
     Builds the Learn Mode screen with live token streaming on Flet's event loop,
-    Stop Generation support, and automatic MySQL persistence.
+    Stop Generation support, and automatic SQLite persistence.
     """
     stop_event = threading.Event()
     is_generating = {"active": False}
@@ -84,7 +84,7 @@ def build_learn_view(page: ft.Page, app_state: dict) -> ft.Control:
             page.run_task(
                 push_ui_update,
                 final_text,
-                f"Completed & saved roadmap for '{topic}' to MySQL!",
+                f"Completed & saved roadmap for '{topic}' to SQLite!",
                 False,
             )
         except Exception as ex:

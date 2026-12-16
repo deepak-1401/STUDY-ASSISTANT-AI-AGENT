@@ -22,7 +22,7 @@ def main(page: ft.Page):
         init_db()
         db_ok, db_msg = check_db_connection()
     except Exception as e:
-        db_ok, db_msg = False, f"MySQL Error: {e}"
+        db_ok, db_msg = False, f"SQLite Error: {e}"
 
     ollama_ok, ollama_msg = check_ollama_status()
     if ollama_ok:
