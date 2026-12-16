@@ -98,7 +98,7 @@ def stream_teacher_mode(
 def create_quiz(
     topic: str,
     difficulty: str = "Medium",
-    count: int = 3,
+    count: int = 10,
     app_state: dict | None = None,
 ) -> Quiz:
     kwargs = _extract_llm_kwargs(app_state)

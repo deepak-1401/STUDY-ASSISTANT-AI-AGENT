@@ -9,7 +9,13 @@ def build_history_view(page: ft.Page) -> ft.Control:
     """
     state = {"category": "topics", "data": {"topics": [], "sessions": [], "quizzes": []}}
 
-    records_list = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+    # STRETCH makes every record card fill the full width of the left sidebar column
+    records_list = ft.Column(
+        spacing=8,
+        scroll=ft.ScrollMode.AUTO,
+        expand=True,
+        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+    )
     preview_title = ft.Text(
         "Select a saved item on the left to read",
         size=18,
@@ -28,6 +34,17 @@ def build_history_view(page: ft.Page) -> ft.Control:
         except Exception as ex:
             preview_title.value = "Database Load Error"
             preview_markdown.value = f"Could not fetch history from MySQL:\n\n`{ex}`"
+
+    def reset_preview(cat: str):
+        labels = {
+            "topics": ("Select a saved roadmap on the left", "Saved learning roadmaps appear here."),
+            "sessions": ("Select a concept note on the left", "Saved Teacher Mode notes appear here."),
+            "quizzes": ("Select a quiz attempt on the left", "Saved quiz scores and summaries appear here."),
+        }
+        title, hint = labels.get(cat, ("Select a saved item on the left to read", ""))
+        preview_title.value = title
+        preview_meta.value = ""
+        preview_markdown.value = f"*{hint}*"
 
     def show_preview(title: str, meta: str, body: str):
         preview_title.value = title
@@ -66,8 +83,17 @@ def build_history_view(page: ft.Page) -> ft.Control:
                         content=ft.Column(
                             spacing=2,
                             controls=[
-                                ft.Text(item["topic"], weight=ft.FontWeight.W_600, max_lines=1),
-                                ft.Text(item["created_at"], size=11, color=ft.Colors.ON_SURFACE_VARIANT),
+                                ft.Text(
+                                    item["topic"],
+                                    weight=ft.FontWeight.W_600,
+                                    max_lines=1,
+                                    overflow=ft.TextOverflow.ELLIPSIS,
+                                ),
+                                ft.Text(
+                                    str(item["created_at"]),
+                                    size=11,
+                                    color=ft.Colors.ON_SURFACE_VARIANT,
+                                ),
                             ],
                         ),
                     )
@@ -89,8 +115,17 @@ def build_history_view(page: ft.Page) -> ft.Control:
                         content=ft.Column(
                             spacing=2,
                             controls=[
-                                ft.Text(item["concept"], weight=ft.FontWeight.W_600, max_lines=1),
-                                ft.Text(item["created_at"], size=11, color=ft.Colors.ON_SURFACE_VARIANT),
+                                ft.Text(
+                                    item["concept"],
+                                    weight=ft.FontWeight.W_600,
+                                    max_lines=1,
+                                    overflow=ft.TextOverflow.ELLIPSIS,
+                                ),
+                                ft.Text(
+                                    str(item["created_at"]),
+                                    size=11,
+                                    color=ft.Colors.ON_SURFACE_VARIANT,
+                                ),
                             ],
                         ),
                     )
@@ -125,8 +160,17 @@ def build_history_view(page: ft.Page) -> ft.Control:
                                     spacing=2,
                                     expand=True,
                                     controls=[
-                                        ft.Text(item["topic"], weight=ft.FontWeight.W_600, max_lines=1),
-                                        ft.Text(item["created_at"], size=11, color=ft.Colors.ON_SURFACE_VARIANT),
+                                        ft.Text(
+                                            item["topic"],
+                                            weight=ft.FontWeight.W_600,
+                                            max_lines=1,
+                                            overflow=ft.TextOverflow.ELLIPSIS,
+                                        ),
+                                        ft.Text(
+                                            str(item["created_at"]),
+                                            size=11,
+                                            color=ft.Colors.ON_SURFACE_VARIANT,
+                                        ),
                                     ],
                                 ),
                                 ft.Text(f"{pct:.0f}%", weight=ft.FontWeight.BOLD, color=badge_color),
@@ -138,19 +182,21 @@ def build_history_view(page: ft.Page) -> ft.Control:
     def switch_category(cat: str):
         state["category"] = cat
         render_records()
+        reset_preview(cat)  # <-- Clears previous tab's content from the right reader pane
         page.update()
 
     def refresh_all(_):
         load_from_db()
         render_records()
+        reset_preview(state["category"])
         page.update()
 
     load_from_db()
     render_records()
 
     category_tabs = ft.SegmentedButton(
-        selected={"topics"},
-        on_change=lambda e: switch_category(next(iter(e.control.selected))),
+        selected=["topics"],
+        on_change=lambda e: switch_category(e.control.selected[0]),
         segments=[
             ft.Segment(value="topics", label=ft.Text("Roadmaps"), icon=ft.Icon(ft.Icons.MAP_OUTLINED)),
             ft.Segment(value="sessions", label=ft.Text("Notes"), icon=ft.Icon(ft.Icons.SCHOOL_OUTLINED)),
@@ -161,6 +207,7 @@ def build_history_view(page: ft.Page) -> ft.Control:
     return ft.Column(
         expand=True,
         spacing=16,
+        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         controls=[
             # Header
             ft.Row(
@@ -207,6 +254,7 @@ def build_history_view(page: ft.Page) -> ft.Control:
                         content=ft.Column(
                             expand=True,
                             spacing=8,
+                            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                             controls=[
                                 preview_title,
                                 preview_meta,
@@ -214,6 +262,7 @@ def build_history_view(page: ft.Page) -> ft.Control:
                                 ft.Column(
                                     expand=True,
                                     scroll=ft.ScrollMode.AUTO,
+                                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                                     controls=[preview_markdown],
                                 ),
                             ],

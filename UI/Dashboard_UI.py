@@ -81,7 +81,7 @@ def build_dashboard_view(app_state: dict, switch_view) -> ft.Control:
         weak_banner = ft.Container(
             padding=16,
             border_radius=12,
-            bgcolor=ft.Colors.RED_950,
+            bgcolor=ft.Colors.RED_900,
             border=ft.Border.all(1, ft.Colors.RED_400),
             content=ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,

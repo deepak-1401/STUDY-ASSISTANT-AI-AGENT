@@ -1,3 +1,4 @@
+import time
 import threading
 import flet as ft
 from services.llm_service import stream_teacher_mode
@@ -6,35 +7,27 @@ from services.history_service import log_teacher_session
 
 def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
     """
-    Builds the Teacher Mode screen with concept input, learning-level selector,
-    live Ollama streaming, automatic MySQL persistence, and Stop Generation.
+    Builds the Teacher Mode screen with depth-level selection,
+    event-loop-safe streaming, Stop Generation, and MySQL persistence.
     """
     stop_event = threading.Event()
     is_generating = {"active": False}
 
     concept_input = ft.TextField(
         label="Enter a specific concept to understand",
-        hint_text="e.g., Retrieval-Augmented Generation, Java Streams, Gradient Descent",
         expand=True,
-        on_submit=lambda _: start_generation(None),
+        on_submit=lambda e: start_explanation(e),
     )
 
     level_dropdown = ft.Dropdown(
         label="Depth Level",
-        value="Beginner",
         width=180,
+        value="Beginner",
         options=[
             ft.dropdown.Option("Beginner"),
             ft.dropdown.Option("Intermediate"),
             ft.dropdown.Option("Exam Prep"),
         ],
-    )
-
-    status_ring = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
-    status_text = ft.Text(
-        f"Ready • Model: {app_state['model_name']}",
-        size=13,
-        color=ft.Colors.ON_SURFACE_VARIANT,
     )
 
     output_markdown = ft.Markdown(
@@ -43,39 +36,73 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
         extension_set=ft.MarkdownExtensionSet.GITHUB_WEB,
     )
 
-    def set_generating_state(active: bool):
-        is_generating["active"] = active
-        explain_btn.disabled = active
-        concept_input.disabled = active
-        level_dropdown.disabled = active
-        stop_btn.visible = active
-        status_ring.visible = active
+    status_ring = ft.ProgressRing(width=16, height=16, stroke_width=2, visible=False)
+    status_text = ft.Text(
+        f"Ready • Model: {app_state['model_name']}",
+        size=12,
+        color=ft.Colors.ON_SURFACE_VARIANT,
+    )
+
+    explain_btn = ft.FilledButton(
+        "Explain Concept",
+        icon=ft.Icons.SCHOOL,
+        on_click=lambda e: start_explanation(e),
+    )
+
+    stop_btn = ft.OutlinedButton(
+        "Stop Generation",
+        icon=ft.Icons.STOP_CIRCLE_OUTLINED,
+        visible=False,
+        on_click=lambda e: stop_explanation(e),
+    )
+
+    async def push_ui_update(
+        md_text: str | None = None,
+        status: str | None = None,
+        generating: bool | None = None,
+    ):
+        if md_text is not None:
+            output_markdown.value = md_text
+        if status is not None:
+            status_text.value = status
+        if generating is not None:
+            is_generating["active"] = generating
+            explain_btn.disabled = generating
+            concept_input.disabled = generating
+            level_dropdown.disabled = generating
+            stop_btn.visible = generating
+            status_ring.visible = generating
         page.update()
 
     def stream_worker(concept: str, level: str):
         collected = []
+        last_ui_push = 0.0
         try:
             for chunk in stream_teacher_mode(concept, level=level, app_state=app_state):
                 if stop_event.is_set():
-                    collected.append("\n\n> *[Generation stopped by user]*")
-                    output_markdown.value = "".join(collected)
-                    status_text.value = "Stopped"
-                    break
+                    collected.append("\n\n> *[Explanation stopped by user]*")
+                    page.run_task(push_ui_update, "".join(collected), "Stopped", False)
+                    return
 
                 collected.append(chunk)
-                output_markdown.value = "".join(collected)
-                page.update()
-            else:
-                final_text = "".join(collected).strip()
-                if final_text:
-                    log_teacher_session(concept, final_text)
-                status_text.value = f"Completed & saved '{concept}' ({level}) notes to MySQL!"
-        except Exception as ex:
-            status_text.value = f"Error: {ex}"
-        finally:
-            set_generating_state(False)
+                now = time.monotonic()
+                if now - last_ui_push >= 0.15:
+                    page.run_task(push_ui_update, "".join(collected), None, None)
+                    last_ui_push = now
 
-    def start_generation(_):
+            final_text = "".join(collected).strip()
+            if final_text:
+                log_teacher_session(concept, final_text)
+            page.run_task(
+                push_ui_update,
+                final_text,
+                f"Completed & saved '{concept}' ({level}) notes to MySQL!",
+                False,
+            )
+        except Exception as ex:
+            page.run_task(push_ui_update, None, f"Error: {ex}", False)
+
+    def start_explanation(_):
         concept = concept_input.value.strip()
         if not concept:
             status_text.value = "Please enter a concept first."
@@ -89,36 +116,26 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
         stop_event.clear()
         output_markdown.value = ""
         status_text.value = f"Explaining '{concept}' ({level} level)..."
-        set_generating_state(True)
-
-        threading.Thread(
-            target=stream_worker, args=(concept, level), daemon=True
-        ).start()
-
-    def stop_generation(_):
-        stop_event.set()
-        status_text.value = "Stopping..."
+        is_generating["active"] = True
+        explain_btn.disabled = True
+        concept_input.disabled = True
+        level_dropdown.disabled = True
+        stop_btn.visible = True
+        status_ring.visible = True
         page.update()
 
-    explain_btn = ft.FilledButton(
-        "Explain Concept",
-        icon=ft.Icons.SCHOOL,
-        on_click=start_generation,
-    )
+        threading.Thread(target=stream_worker, args=(concept, level), daemon=True).start()
 
-    stop_btn = ft.FilledTonalButton(
-        "Stop Generation",
-        icon=ft.Icons.STOP_CIRCLE_OUTLINED,
-        visible=False,
-        on_click=stop_generation,
-        style=ft.ButtonStyle(color=ft.Colors.ERROR),
-    )
+    def stop_explanation(_):
+        stop_event.set()
+        status_text.value = "Stopping explanation..."
+        page.update()
 
     return ft.Column(
         expand=True,
         spacing=16,
+        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         controls=[
-            # Header
             ft.Column(
                 spacing=2,
                 controls=[
@@ -130,25 +147,8 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
                     ),
                 ],
             ),
-            # Input Bar
-            ft.Row(
-                spacing=12,
-                controls=[
-                    concept_input,
-                    level_dropdown,
-                    explain_btn,
-                    stop_btn,
-                ],
-            ),
-            # Status Strip
-            ft.Row(
-                spacing=10,
-                controls=[
-                    status_ring,
-                    status_text,
-                ],
-            ),
-            # Scrollable Markdown Output Area
+            ft.Row(spacing=12, controls=[concept_input, level_dropdown, explain_btn, stop_btn]),
+            ft.Row(spacing=8, controls=[status_ring, status_text]),
             ft.Container(
                 expand=True,
                 padding=20,
@@ -157,7 +157,9 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
                 border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
                 content=ft.Column(
                     scroll=ft.ScrollMode.AUTO,
+                    auto_scroll=True,
                     expand=True,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                     controls=[output_markdown],
                 ),
             ),
