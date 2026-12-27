@@ -2,14 +2,33 @@ import threading
 import flet as ft
 from services.llm_service import create_quiz, grade_quiz
 from services.history_service import log_completed_quiz
+from services.profile_service import get_student_profile, get_subjects
+from services.progress_service import get_topic_mastery
 
 
 def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
     """
     Builds the interactive Test Mode screen backed by Pydantic-validated MCQs
-    and atomic SQLite quiz + mastery logging.
+    and atomic SQLite quiz + dynamic mastery logging.
     """
-    quiz_state = {"quiz": None, "topic": "", "difficulty": "Medium", "selections": {}}
+    try:
+        profile = get_student_profile()
+        subjects = get_subjects()
+    except Exception:
+        profile = {"preferred_difficulty": "Medium"}
+        subjects = []
+
+    default_difficulty = profile.get("preferred_difficulty") or "Medium"
+    if default_difficulty not in {"Easy", "Medium", "Hard"}:
+        default_difficulty = "Medium"
+
+    quiz_state = {
+        "quiz": None,
+        "topic": "",
+        "difficulty": default_difficulty,
+        "subject_id": None,
+        "selections": {},
+    }
 
     topic_input = ft.TextField(
         label="Enter quiz topic (e.g., TCP, Normalization, Python)",
@@ -17,10 +36,18 @@ def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
         on_submit=lambda e: start_quiz_generation(e),
     )
 
+    subject_dropdown = ft.Dropdown(
+        label="Subject (optional)",
+        width=180,
+        value="",
+        options=[ft.dropdown.Option(key="", text="No subject")]
+        + [ft.dropdown.Option(key=str(s["id"]), text=s["name"]) for s in subjects],
+    )
+
     difficulty_dropdown = ft.Dropdown(
         label="Difficulty",
-        width=140,
-        value="Medium",
+        width=130,
+        value=default_difficulty,
         options=[
             ft.dropdown.Option("Easy"),
             ft.dropdown.Option("Medium"),
@@ -142,16 +169,20 @@ def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
                 )
             )
 
-    async def apply_quiz_ready(quiz, topic: str, difficulty: str, count: int):
+    async def apply_quiz_ready(quiz, topic: str, difficulty: str, count: int, subject_id: int | None):
         quiz_state["quiz"] = quiz
         quiz_state["topic"] = topic
         quiz_state["difficulty"] = difficulty
+        quiz_state["subject_id"] = subject_id
         quiz_state["selections"] = {}
         render_questions(show_answers=False)
         submit_btn.visible = True
         status_text.value = f"Generated {count} questions on '{topic}'. Select your answers below."
         generate_btn.disabled = False
         topic_input.disabled = False
+        subject_dropdown.disabled = False
+        difficulty_dropdown.disabled = False
+        count_dropdown.disabled = False
         status_ring.visible = False
         page.update()
 
@@ -159,10 +190,13 @@ def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
         status_text.value = f"Error generating quiz: {err_msg}"
         generate_btn.disabled = False
         topic_input.disabled = False
+        subject_dropdown.disabled = False
+        difficulty_dropdown.disabled = False
+        count_dropdown.disabled = False
         status_ring.visible = False
         page.update()
 
-    def generate_worker(topic: str, difficulty: str, count: int):
+    def generate_worker(topic: str, difficulty: str, count: int, subject_id: int | None):
         try:
             quiz = create_quiz(
                 topic,
@@ -170,7 +204,7 @@ def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
                 count=count,
                 app_state=app_state,
             )
-            page.run_task(apply_quiz_ready, quiz, topic, difficulty, count)
+            page.run_task(apply_quiz_ready, quiz, topic, difficulty, count, subject_id)
         except Exception as ex:
             page.run_task(apply_quiz_error, str(ex))
 
@@ -181,11 +215,16 @@ def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
             page.update()
             return
 
-        difficulty = difficulty_dropdown.value or "Medium"
+        difficulty = difficulty_dropdown.value or default_difficulty
         count = int(count_dropdown.value or "3")
+        raw_subj = subject_dropdown.value or ""
+        subject_id = int(raw_subj) if raw_subj.isdigit() else None
 
         generate_btn.disabled = True
         topic_input.disabled = True
+        subject_dropdown.disabled = True
+        difficulty_dropdown.disabled = True
+        count_dropdown.disabled = True
         submit_btn.visible = False
         result_banner.visible = False
         status_ring.visible = True
@@ -195,7 +234,7 @@ def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
 
         threading.Thread(
             target=generate_worker,
-            args=(topic, difficulty, count),
+            args=(topic, difficulty, count, subject_id),
             daemon=True,
         ).start()
 
@@ -217,26 +256,35 @@ def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
             topic=quiz_state["topic"],
             difficulty=quiz_state["difficulty"],
             evaluation=evaluation,
+            subject_id=quiz_state.get("subject_id"),
         )
+
+        updated_rows = [
+            r for r in get_topic_mastery()
+            if r["topic_name"] == quiz_state["topic"].strip()
+        ]
+        mastery_score = updated_rows[0]["mastery_score"] if updated_rows else evaluation["percentage"]
+        mastery_status = updated_rows[0]["status"] if updated_rows else ("Weak" if mastery_score < 50 else "Improving")
 
         render_questions(show_answers=True)
         submit_btn.visible = False
 
         score = evaluation["score"]
         pct = evaluation["percentage"]
-        passed = pct >= 60
+        passed = mastery_score >= 50
         result_banner.bgcolor = ft.Colors.GREEN_900 if passed else ft.Colors.RED_900
         result_banner.border = ft.Border.all(1, ft.Colors.GREEN_400 if passed else ft.Colors.RED_500)
         result_banner.padding = 14
         result_banner.border_radius = 12
         result_banner.content = ft.Text(
-            f"Quiz Complete & Saved to SQLite! Score: {score}/{total} ({pct}%)"
+            f"Quiz Complete & Saved! Score: {score}/{total} ({pct}%) • "
+            f"Topic Mastery: {mastery_score}% ({mastery_status})"
             + ("" if passed else " — Flagged on Dashboard for revision."),
             weight=ft.FontWeight.BOLD,
             color=ft.Colors.GREEN_200 if passed else ft.Colors.RED_200,
         )
         result_banner.visible = True
-        status_text.value = "Results and topic mastery updated in SQLite."
+        status_text.value = f"All {total} MCQ attempts saved. Mastery recalculated to {mastery_score}% ({mastery_status})."
         page.update()
 
     return ft.Column(
@@ -255,7 +303,7 @@ def build_test_view(page: ft.Page, app_state: dict) -> ft.Control:
                     ),
                 ],
             ),
-            ft.Row(spacing=12, controls=[topic_input, difficulty_dropdown, count_dropdown, generate_btn]),
+            ft.Row(spacing=12, controls=[topic_input, subject_dropdown, difficulty_dropdown, count_dropdown, generate_btn]),
             ft.Row(spacing=8, controls=[status_ring, status_text]),
             ft.Container(
                 expand=True,

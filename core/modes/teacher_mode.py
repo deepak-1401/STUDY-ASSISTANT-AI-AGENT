@@ -8,6 +8,10 @@ Tailor your depth to the student's requested level ({level}):
 - Intermediate: Technical mechanics, practical trade-offs, clean code examples.
 - Exam Prep: Crisp definitions, key formulas/rules, common pitfalls, and viva-ready points.
 
+Active student preferences:
+- Preferred explanation style: {preferred_style}
+- Preferred practice difficulty: {preferred_difficulty}
+
 Follow this exact structure using Markdown:
 
 ## 1. What It Is
@@ -23,7 +27,7 @@ Break down the core mechanism step-by-step in 3 to 4 numbered steps.
 Give one relatable everyday analogy and one concrete technical example.
 
 ## 5. Practical Implementation Guide
-Provide a short, runnable code snippet or a 3-step hands-on mini exercise to try it out.
+Provide a short, runnable code snippet or a 3-step hands-on mini exercise ({preferred_difficulty} difficulty) to try it out.
 
 Keep the explanation clear, practical, and easy to follow."""
 
@@ -53,23 +57,37 @@ def _get_teacher_chain(
 def explain_concept(
     topic: str,
     level: str = "Beginner",
+    preferred_style: str = "Step-by-step with examples",
+    preferred_difficulty: str = "Medium",
     model_name: str | None = None,
     **llm_kwargs,
 ) -> str:
-    """Returns the complete concept explanation tailored to student level."""
+    """Returns the complete concept explanation tailored to student profile."""
     chain = _get_teacher_chain(model_name=model_name, **llm_kwargs)
-    return chain.invoke({"topic": topic, "level": level})
+    return chain.invoke({
+        "topic": topic,
+        "level": level,
+        "preferred_style": preferred_style,
+        "preferred_difficulty": preferred_difficulty,
+    })
 
 
 def stream_concept(
     concept: str,
     level: str = "Beginner",
+    preferred_style: str = "Step-by-step with examples",
+    preferred_difficulty: str = "Medium",
     model_name: str | None = None,
     **llm_kwargs,
 ):
     """Yields explanation chunks in real time as the CPU generates them."""
     chain = _get_teacher_chain(model_name=model_name, **llm_kwargs)
-    for chunk in chain.stream({"topic": concept, "level": level}):
+    for chunk in chain.stream({
+        "topic": concept,
+        "level": level,
+        "preferred_style": preferred_style,
+        "preferred_difficulty": preferred_difficulty,
+    }):
         yield chunk
 
 

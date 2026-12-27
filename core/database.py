@@ -163,7 +163,29 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     FOREIGN KEY (student_id) REFERENCES student_profile(id)
         ON DELETE CASCADE
 );
+
+CREATE INDEX IF NOT EXISTS idx_subjects_student ON subjects(student_id);
+CREATE INDEX IF NOT EXISTS idx_topic_mastery_student_subject ON topic_mastery(student_id, subject_id);
+CREATE INDEX IF NOT EXISTS idx_quiz_questions_topic ON quiz_questions(topic);
+CREATE INDEX IF NOT EXISTS idx_quiz_questions_result ON quiz_questions(quiz_result_id);
 """
+
+_VALID_DIFFICULTIES = frozenset({"Easy", "Medium", "Hard"})
+_VALID_MASTERY_STATUSES = frozenset({"Weak", "Improving", "Good", "Strong"})
+
+# Safe, additive migrations for older v1.0 SQLite databases
+_COLUMN_MIGRATIONS = (
+    ("student_profile", "preferred_style", "TEXT DEFAULT 'Step-by-step with examples'"),
+    ("student_profile", "daily_study_hours", "REAL DEFAULT 1.0"),
+    ("student_profile", "preferred_difficulty", "TEXT DEFAULT 'Medium'"),
+    ("student_profile", "learning_goals", "TEXT"),
+    ("student_profile", "updated_at", "TEXT"),
+    ("topic_mastery", "subject_id", "INTEGER NULL"),
+    ("topic_mastery", "last_practiced", "TEXT"),
+    ("quiz_questions", "difficulty", "TEXT NOT NULL DEFAULT 'Medium'"),
+    ("quiz_questions", "explanation", "TEXT"),
+    ("quiz_questions", "created_at", "TEXT"),
+)
 
 
 class _DictCursor(sqlite3.Cursor):
@@ -222,12 +244,24 @@ def check_db_connection() -> tuple[bool, str]:
         return False, f"SQLite Error: {e}"
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
+    """Adds a missing column to an existing table without losing data."""
+    if table not in _ALLOWED_TABLES:
+        raise ValueError(f"Unsupported table name: {table}")
+    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    existing_cols = {row[1] for row in rows}
+    if column not in existing_cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 def init_db() -> None:
-    """Creates all SQLite tables and ensures a default student profile exists."""
+    """Creates all SQLite tables, applies additive migrations, and seeds default profile."""
     conn = _connect()
     try:
         conn.execute("PRAGMA journal_mode = WAL;")
         conn.executescript(_SCHEMA_SQL)
+        for table, column, definition in _COLUMN_MIGRATIONS:
+            _ensure_column(conn, table, column, definition)
         conn.commit()
     finally:
         conn.close()
@@ -237,8 +271,13 @@ def init_db() -> None:
         cursor.execute("SELECT COUNT(*) FROM student_profile")
         if cursor.fetchone()[0] == 0:
             cursor.execute(
-                "INSERT INTO student_profile (name, learning_level) VALUES (?, ?)",
-                ("Student", "Beginner"),
+                """
+                INSERT INTO student_profile (
+                    name, learning_level, preferred_style,
+                    daily_study_hours, preferred_difficulty
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                ("Student", "Beginner", "Step-by-step with examples", 1.0, "Medium"),
             )
 
 
@@ -297,17 +336,309 @@ def get_quiz_results() -> list[dict]:
         return cursor.fetchall()
 
 
-def get_weak_topics(student_id: int = 1, threshold: float = 60.0) -> list[dict]:
+def _insert_quiz_questions(
+    cursor,
+    quiz_result_id: int,
+    topic: str,
+    items: list[dict],
+    default_difficulty: str = "Medium",
+) -> list[int]:
+    inserted_ids: list[int] = []
+    fallback_diff = default_difficulty if default_difficulty in _VALID_DIFFICULTIES else "Medium"
+    for item in items:
+        raw_diff = (item.get("difficulty") or fallback_diff).strip().title()
+        difficulty = raw_diff if raw_diff in _VALID_DIFFICULTIES else fallback_diff
+        question_text = item.get("question_text") or item.get("question") or ""
+        created_at = item.get("created_at")
+
+        if created_at:
+            cursor.execute(
+                """
+                INSERT INTO quiz_questions (
+                    quiz_result_id, topic, difficulty, question_text,
+                    option_a, option_b, option_c, option_d,
+                    correct_answer, user_answer, is_correct, explanation, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    quiz_result_id,
+                    topic,
+                    difficulty,
+                    question_text,
+                    item["option_a"],
+                    item["option_b"],
+                    item["option_c"],
+                    item["option_d"],
+                    item["correct_answer"],
+                    item.get("user_answer"),
+                    int(bool(item.get("is_correct", False))),
+                    item.get("explanation", ""),
+                    created_at,
+                ),
+            )
+        else:
+            cursor.execute(
+                """
+                INSERT INTO quiz_questions (
+                    quiz_result_id, topic, difficulty, question_text,
+                    option_a, option_b, option_c, option_d,
+                    correct_answer, user_answer, is_correct, explanation
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    quiz_result_id,
+                    topic,
+                    difficulty,
+                    question_text,
+                    item["option_a"],
+                    item["option_b"],
+                    item["option_c"],
+                    item["option_d"],
+                    item["correct_answer"],
+                    item.get("user_answer"),
+                    int(bool(item.get("is_correct", False))),
+                    item.get("explanation", ""),
+                ),
+            )
+        inserted_ids.append(cursor.lastrowid)
+    return inserted_ids
+
+
+def save_quiz_questions(
+    quiz_result_id: int,
+    topic: str,
+    items: list[dict],
+    default_difficulty: str = "Medium",
+    cursor=None,
+) -> list[int]:
+    """Saves individual MCQ attempt rows inside an existing or new transaction."""
+    if cursor is not None:
+        return _insert_quiz_questions(cursor, quiz_result_id, topic, items, default_difficulty)
+    with get_db_transaction() as (_, tx_cursor):
+        return _insert_quiz_questions(tx_cursor, quiz_result_id, topic, items, default_difficulty)
+
+
+def _row_to_dict(cursor, row) -> dict:
+    if isinstance(row, dict):
+        return row
+    if hasattr(row, "keys"):
+        return dict(row)
+    col_names = [desc[0] for desc in cursor.description]
+    return dict(zip(col_names, row))
+
+
+def get_quiz_questions_by_topic(topic: str, cursor=None) -> list[dict]:
+    """Returns all logged MCQ attempts for a topic, oldest to newest."""
+    sql = """
+        SELECT id, quiz_result_id, topic, difficulty, question_text,
+               option_a, option_b, option_c, option_d,
+               correct_answer, user_answer, is_correct, explanation, created_at
+        FROM quiz_questions
+        WHERE topic = ?
+        ORDER BY created_at ASC, id ASC
+    """
+    if cursor is not None:
+        cursor.execute(sql, (topic,))
+        return [_row_to_dict(cursor, row) for row in cursor.fetchall()]
+    with get_db_transaction(dictionary=True) as (_, tx_cursor):
+        tx_cursor.execute(sql, (topic,))
+        return tx_cursor.fetchall()
+
+
+def get_quiz_questions_by_result(quiz_result_id: int, cursor=None) -> list[dict]:
+    """Returns all MCQ attempts belonging to a single quiz_results row."""
+    sql = """
+        SELECT id, quiz_result_id, topic, difficulty, question_text,
+               option_a, option_b, option_c, option_d,
+               correct_answer, user_answer, is_correct, explanation, created_at
+        FROM quiz_questions
+        WHERE quiz_result_id = ?
+        ORDER BY id ASC
+    """
+    if cursor is not None:
+        cursor.execute(sql, (quiz_result_id,))
+        return [_row_to_dict(cursor, row) for row in cursor.fetchall()]
+    with get_db_transaction(dictionary=True) as (_, tx_cursor):
+        tx_cursor.execute(sql, (quiz_result_id,))
+        return tx_cursor.fetchall()
+
+
+def _perform_upsert_topic_mastery(
+    cursor,
+    student_id: int,
+    topic_name: str,
+    attempts_count: int,
+    correct_answers: int,
+    total_questions: int,
+    mastery_score: float,
+    status: str,
+    subject_id: int | None = None,
+    last_practiced: str | None = None,
+) -> int:
+    safe_status = status if status in _VALID_MASTERY_STATUSES else "Weak"
+    clamped_score = round(max(0.0, min(100.0, float(mastery_score))), 2)
+
+    cursor.execute(
+        """
+        SELECT id, subject_id FROM topic_mastery
+        WHERE student_id = ? AND topic_name = ?
+        """,
+        (student_id, topic_name),
+    )
+    existing = cursor.fetchone()
+
+    if existing is not None:
+        existing_dict = _row_to_dict(cursor, existing)
+        row_id = existing_dict["id"]
+        resolved_subject_id = subject_id if subject_id is not None else existing_dict["subject_id"]
+        if last_practiced:
+            cursor.execute(
+                """
+                UPDATE topic_mastery
+                SET subject_id = ?,
+                    attempts_count = ?,
+                    correct_answers = ?,
+                    total_questions = ?,
+                    mastery_score = ?,
+                    status = ?,
+                    last_practiced = ?
+                WHERE id = ?
+                """,
+                (
+                    resolved_subject_id,
+                    attempts_count,
+                    correct_answers,
+                    total_questions,
+                    clamped_score,
+                    safe_status,
+                    last_practiced,
+                    row_id,
+                ),
+            )
+        else:
+            cursor.execute(
+                """
+                UPDATE topic_mastery
+                SET subject_id = ?,
+                    attempts_count = ?,
+                    correct_answers = ?,
+                    total_questions = ?,
+                    mastery_score = ?,
+                    status = ?,
+                    last_practiced = datetime('now', 'localtime')
+                WHERE id = ?
+                """,
+                (
+                    resolved_subject_id,
+                    attempts_count,
+                    correct_answers,
+                    total_questions,
+                    clamped_score,
+                    safe_status,
+                    row_id,
+                ),
+            )
+        return row_id
+
+    if last_practiced:
+        cursor.execute(
+            """
+            INSERT INTO topic_mastery (
+                student_id, subject_id, topic_name, attempts_count,
+                correct_answers, total_questions, mastery_score, status, last_practiced
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                student_id,
+                subject_id,
+                topic_name,
+                attempts_count,
+                correct_answers,
+                total_questions,
+                clamped_score,
+                safe_status,
+                last_practiced,
+            ),
+        )
+    else:
+        cursor.execute(
+            """
+            INSERT INTO topic_mastery (
+                student_id, subject_id, topic_name, attempts_count,
+                correct_answers, total_questions, mastery_score, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                student_id,
+                subject_id,
+                topic_name,
+                attempts_count,
+                correct_answers,
+                total_questions,
+                clamped_score,
+                safe_status,
+            ),
+        )
+    return cursor.lastrowid
+
+
+def upsert_topic_mastery(
+    student_id: int,
+    topic_name: str,
+    attempts_count: int,
+    correct_answers: int,
+    total_questions: int,
+    mastery_score: float,
+    status: str,
+    subject_id: int | None = None,
+    last_practiced: str | None = None,
+    cursor=None,
+) -> int:
+    """Atomically inserts or updates a student's topic_mastery row."""
+    if cursor is not None:
+        return _perform_upsert_topic_mastery(
+            cursor,
+            student_id,
+            topic_name,
+            attempts_count,
+            correct_answers,
+            total_questions,
+            mastery_score,
+            status,
+            subject_id=subject_id,
+            last_practiced=last_practiced,
+        )
+    with get_db_transaction() as (_, tx_cursor):
+        return _perform_upsert_topic_mastery(
+            tx_cursor,
+            student_id,
+            topic_name,
+            attempts_count,
+            correct_answers,
+            total_questions,
+            mastery_score,
+            status,
+            subject_id=subject_id,
+            last_practiced=last_practiced,
+        )
+
+
+def get_weak_topics(student_id: int = 1, threshold: float = 50.0) -> list[dict]:
     with get_db_transaction(dictionary=True) as (_, cursor):
         cursor.execute(
             """
-            SELECT topic_name AS topic,
-                   ROUND(mastery_score, 1) AS avg_score,
-                   attempts_count AS attempts,
-                   status
-            FROM topic_mastery
-            WHERE student_id = ? AND mastery_score < ?
-            ORDER BY mastery_score ASC
+            SELECT tm.topic_name AS topic,
+                   ROUND(tm.mastery_score, 1) AS avg_score,
+                   ROUND(tm.mastery_score, 1) AS mastery_score,
+                   tm.attempts_count AS attempts,
+                   tm.status,
+                   tm.subject_id,
+                   s.name AS subject_name,
+                   tm.last_practiced
+            FROM topic_mastery tm
+            LEFT JOIN subjects s ON s.id = tm.subject_id
+            WHERE tm.student_id = ? AND tm.mastery_score < ?
+            ORDER BY tm.mastery_score ASC
             """,
             (student_id, threshold),
         )

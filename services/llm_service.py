@@ -4,6 +4,7 @@ from core.config import llm_config
 from core.modes.learn_mode import generate_learning_plan, stream_learning_plan
 from core.modes.teacher_mode import explain_concept, stream_concept
 from core.modes.test_mode import generate_quiz, evaluate_quiz, Quiz
+from services.profile_service import get_student_profile
 
 
 def check_ollama_status() -> tuple[bool, str]:
@@ -50,15 +51,35 @@ def _extract_llm_kwargs(app_state: dict | None = None) -> dict:
     }
 
 
+def get_student_prompt_context(student_id: int = 1) -> dict:
+    """Fetches active student preferences to inject into Learn, Teacher, and Test prompts."""
+    try:
+        profile = get_student_profile(student_id)
+    except Exception:
+        profile = {}
+    return {
+        "learning_level": profile.get("learning_level") or "Beginner",
+        "preferred_style": profile.get("preferred_style") or "Step-by-step with examples",
+        "preferred_difficulty": profile.get("preferred_difficulty") or "Medium",
+        "daily_study_hours": float(profile.get("daily_study_hours") or 1.0),
+    }
+
+
 def run_learn_mode(
     subject: str,
     duration: str = "4 weeks",
     app_state: dict | None = None,
+    student_id: int = 1,
 ) -> str:
+    ctx = get_student_prompt_context(student_id)
     try:
         return generate_learning_plan(
             subject=subject,
             duration=duration,
+            learning_level=ctx["learning_level"],
+            preferred_style=ctx["preferred_style"],
+            preferred_difficulty=ctx["preferred_difficulty"],
+            daily_study_hours=ctx["daily_study_hours"],
             **_extract_llm_kwargs(app_state),
         )
     except Exception as e:
@@ -71,11 +92,17 @@ def stream_learn_mode(
     subject: str,
     duration: str = "4 weeks",
     app_state: dict | None = None,
+    student_id: int = 1,
 ):
+    ctx = get_student_prompt_context(student_id)
     try:
         yield from stream_learning_plan(
             subject=subject,
             duration=duration,
+            learning_level=ctx["learning_level"],
+            preferred_style=ctx["preferred_style"],
+            preferred_difficulty=ctx["preferred_difficulty"],
+            daily_study_hours=ctx["daily_study_hours"],
             **_extract_llm_kwargs(app_state),
         )
     except Exception as e:
@@ -86,13 +113,18 @@ def stream_learn_mode(
 
 def run_teacher_mode(
     topic: str,
-    level: str = "Beginner",
+    level: str | None = None,
     app_state: dict | None = None,
+    student_id: int = 1,
 ) -> str:
+    ctx = get_student_prompt_context(student_id)
+    resolved_level = level or ctx["learning_level"]
     try:
         return explain_concept(
             topic=topic,
-            level=level,
+            level=resolved_level,
+            preferred_style=ctx["preferred_style"],
+            preferred_difficulty=ctx["preferred_difficulty"],
             **_extract_llm_kwargs(app_state),
         )
     except Exception as e:
@@ -103,13 +135,18 @@ def run_teacher_mode(
 
 def stream_teacher_mode(
     topic: str,
-    level: str = "Beginner",
+    level: str | None = None,
     app_state: dict | None = None,
+    student_id: int = 1,
 ):
+    ctx = get_student_prompt_context(student_id)
+    resolved_level = level or ctx["learning_level"]
     try:
         yield from stream_concept(
             concept=topic,
-            level=level,
+            level=resolved_level,
+            preferred_style=ctx["preferred_style"],
+            preferred_difficulty=ctx["preferred_difficulty"],
             **_extract_llm_kwargs(app_state),
         )
     except Exception as e:
@@ -120,17 +157,22 @@ def stream_teacher_mode(
 
 def create_quiz(
     topic: str,
-    difficulty: str = "Medium",
+    difficulty: str | None = None,
     count: int = 10,
     app_state: dict | None = None,
+    student_id: int = 1,
 ) -> Quiz:
+    ctx = get_student_prompt_context(student_id)
+    resolved_difficulty = difficulty or ctx["preferred_difficulty"]
     kwargs = _extract_llm_kwargs(app_state)
     kwargs.pop("temperature", None)  # Test Mode enforces temperature=0 for JSON validity
     try:
         return generate_quiz(
             topic=topic,
-            difficulty=difficulty,
+            difficulty=resolved_difficulty,
             count=count,
+            learning_level=ctx["learning_level"],
+            preferred_style=ctx["preferred_style"],
             **kwargs,
         )
     except Exception as e:
@@ -140,4 +182,8 @@ def create_quiz(
 
 
 def grade_quiz(quiz: Quiz, answers: list[str]) -> dict:
-    return evaluate_quiz(quiz.questions, answers)
+    return evaluate_quiz(
+        quiz.questions,
+        answers,
+        default_difficulty=getattr(quiz, "difficulty", "Medium") or "Medium",
+    )

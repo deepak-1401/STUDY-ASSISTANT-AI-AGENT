@@ -3,6 +3,7 @@ import threading
 import flet as ft
 from services.llm_service import stream_teacher_mode
 from services.history_service import log_teacher_session
+from services.profile_service import get_student_profile
 
 
 def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
@@ -10,6 +11,13 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
     Builds the Teacher Mode screen with depth-level selection,
     event-loop-safe streaming, Stop Generation, and SQLite persistence.
     """
+    try:
+        default_level = get_student_profile().get("learning_level") or "Beginner"
+    except Exception:
+        default_level = "Beginner"
+    if default_level not in {"Beginner", "Intermediate", "Exam Prep"}:
+        default_level = "Beginner"
+
     stop_event = threading.Event()
     is_generating = {"active": False}
 
@@ -22,7 +30,7 @@ def build_teacher_view(page: ft.Page, app_state: dict) -> ft.Control:
     level_dropdown = ft.Dropdown(
         label="Depth Level",
         width=180,
-        value="Beginner",
+        value=default_level,
         options=[
             ft.dropdown.Option("Beginner"),
             ft.dropdown.Option("Intermediate"),

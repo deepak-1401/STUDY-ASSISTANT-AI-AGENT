@@ -8,6 +8,7 @@ from UI.Learn_UI import build_learn_view
 from UI.Teacher_UI import build_teacher_view
 from UI.Test_UI import build_test_view
 from UI.History_UI import build_history_view
+from UI.Profile_UI import build_profile_view
 from UI.Setting_UI import build_settings_view
 
 
@@ -59,6 +60,8 @@ def main(page: ft.Page):
         elif index == 4:
             content_area.content = build_history_view(page)
         elif index == 5:
+            content_area.content = build_profile_view(page, app_state)
+        elif index == 6:
             content_area.content = build_settings_view(page, app_state)
 
         page.update()
@@ -73,6 +76,7 @@ def main(page: ft.Page):
             ft.NavigationRailDestination(icon=ft.Icons.SCHOOL_OUTLINED, selected_icon=ft.Icons.SCHOOL, label="Teacher"),
             ft.NavigationRailDestination(icon=ft.Icons.QUIZ_OUTLINED, selected_icon=ft.Icons.QUIZ, label="Test"),
             ft.NavigationRailDestination(icon=ft.Icons.HISTORY_OUTLINED, selected_icon=ft.Icons.HISTORY, label="History"),
+            ft.NavigationRailDestination(icon=ft.Icons.PERSON_OUTLINE, selected_icon=ft.Icons.PERSON, label="Profile"),
             ft.NavigationRailDestination(icon=ft.Icons.SETTINGS_OUTLINED, selected_icon=ft.Icons.SETTINGS, label="Settings"),
         ],
         on_change=lambda e: switch_view(e.control.selected_index),
